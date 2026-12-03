@@ -1,0 +1,16 @@
+{
+  "skin": "light",
+  "motion": "auto",
+  "exportFormats": [
+    "html",
+    "png"
+  ],
+  "size": "auto",
+  "scale": "auto",
+  "fps": 30,
+  "duration": "auto",
+  "outputDir": "docs/diagrams",
+  "profile": "mujian",
+  "watermark": true,
+  "fonts": "system"
+}

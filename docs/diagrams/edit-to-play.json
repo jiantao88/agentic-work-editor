@@ -1,0 +1,36 @@
+{
+  "type": "sequence",
+  "title": "从一次 AI 修改到下一轮私信",
+  "subtitle": "同一份作品中，按钮和茶几热区都可以触发「放下夜宵」。",
+  "eyebrow": "",
+  "caption": "提案过期时返回冲突，作者可基于最新修订重新生成。此前可玩的版本仍可打开。",
+  "motion": "trace",
+  "lang": "zh-CN",
+  "fonts": "system",
+  "legend": false,
+  "participants": [
+    {"id":"author","label":"创作者","kind":"external","icon":"person"},
+    {"id":"editor","label":"编辑器","focal":true},
+    {"id":"model","label":"Cursor 模型"},
+    {"id":"runtime","label":"玩家运行时","focal":true},
+    {"id":"db","label":"SQLite","kind":"store"}
+  ],
+  "messages": [
+    ["author","editor","选中客厅，要求改为茶几热区"],
+    ["editor","model","当前作品、选中对象、指令"],
+    ["model","editor","局部修改提案","reply"],
+    ["editor","author","校验引用，展示差异","reply"],
+    ["author","editor","确认应用"],
+    ["editor","db","事务内核对基准版本，保存新修订","primary"],
+    ["runtime","db","绑定新修订，创建试玩会话"],
+    ["runtime","db","点击茶几，保存状态与事件","primary"],
+    ["runtime","model","回到私信：历史、状态、命中条目及输入"],
+    ["model","runtime","角色回复","reply"],
+    ["runtime","db","核对会话序号，保存本轮请求与回复"]
+  ],
+  "evidence":[
+    {"id":"editor","file":"app/api/studio/route.ts","line":45,"note":"生成提案"},
+    {"id":"db","file":"lib/store.ts","line":109,"note":"确认提案并提交修订"},
+    {"id":"runtime","file":"app/api/studio/route.ts","line":64,"note":"组装本轮上下文并请求模型"}
+  ]
+}

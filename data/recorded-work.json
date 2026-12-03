@@ -1,0 +1,386 @@
+{
+  "workId": "a0a24c61-ccfb-496e-b5e4-7c99b3f11370",
+  "revisions": [
+    {
+      "id": "9dff7e80-120b-4f38-93de-6a4a8e108359",
+      "number": 1,
+      "label": "初始私信",
+      "work": {
+        "title": "我的合租室友是主播 · 下播之后",
+        "character": {
+          "name": "林晚",
+          "persona": "你是合租室友林晚，做深夜电台直播。刚下播，说话轻松、熟悉，偶尔有点困。"
+        },
+        "opening": "刚下播。客厅那盏小灯还亮着，你也没睡吗？",
+        "startPageId": "dm",
+        "pages": [
+          {
+            "id": "dm",
+            "title": "室友私信",
+            "layout": "chat",
+            "elements": []
+          }
+        ],
+        "actions": [],
+        "lore": []
+      }
+    },
+    {
+      "id": "c2e113d7-ddfa-4992-96ce-45890fb7d626",
+      "number": 2,
+      "label": "新增深夜客厅页；私信增加「去客厅」，客厅可「回到私信」并用「放下夜宵」设置 snackPlaced 与场景事件。",
+      "work": {
+        "title": "我的合租室友是主播 · 下播之后",
+        "character": {
+          "name": "林晚",
+          "persona": "你是合租室友林晚，做深夜电台直播。刚下播，说话轻松、熟悉，偶尔有点困。"
+        },
+        "opening": "刚下播。客厅那盏小灯还亮着，你也没睡吗？",
+        "startPageId": "dm",
+        "pages": [
+          {
+            "id": "dm",
+            "title": "室友私信",
+            "layout": "chat",
+            "elements": [
+              {
+                "id": "btnGoLounge",
+                "kind": "button",
+                "label": "去客厅",
+                "actionId": "goLounge"
+              }
+            ]
+          },
+          {
+            "id": "lounge",
+            "title": "深夜客厅",
+            "layout": "lounge",
+            "elements": [
+              {
+                "id": "btnBackDm",
+                "kind": "button",
+                "label": "回到私信",
+                "actionId": "backDm"
+              },
+              {
+                "id": "btnPlaceSnack",
+                "kind": "button",
+                "label": "放下夜宵",
+                "actionId": "placeSnack"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "id": "goLounge",
+            "label": "去客厅",
+            "effects": [
+              {
+                "kind": "navigate",
+                "pageId": "lounge"
+              }
+            ]
+          },
+          {
+            "id": "backDm",
+            "label": "回到私信",
+            "effects": [
+              {
+                "kind": "navigate",
+                "pageId": "dm"
+              }
+            ]
+          },
+          {
+            "id": "placeSnack",
+            "label": "放下夜宵",
+            "effects": [
+              {
+                "kind": "setFlag",
+                "key": "snackPlaced",
+                "value": true
+              },
+              {
+                "kind": "event",
+                "text": "你把夜宵放在了茶几上。"
+              }
+            ]
+          }
+        ],
+        "lore": []
+      }
+    },
+    {
+      "id": "b3fa2dd8-6411-454e-b265-7b0c1b40cb25",
+      "number": 3,
+      "label": "将客厅页「放下夜宵」由按钮改为茶几热区，保留元素 btnPlaceSnack 与动作 placeSnack，其余不变。",
+      "work": {
+        "title": "我的合租室友是主播 · 下播之后",
+        "character": {
+          "name": "林晚",
+          "persona": "你是合租室友林晚，做深夜电台直播。刚下播，说话轻松、熟悉，偶尔有点困。"
+        },
+        "opening": "刚下播。客厅那盏小灯还亮着，你也没睡吗？",
+        "startPageId": "dm",
+        "pages": [
+          {
+            "id": "dm",
+            "title": "室友私信",
+            "layout": "chat",
+            "elements": [
+              {
+                "id": "btnGoLounge",
+                "kind": "button",
+                "label": "去客厅",
+                "actionId": "goLounge"
+              }
+            ]
+          },
+          {
+            "id": "lounge",
+            "title": "深夜客厅",
+            "layout": "lounge",
+            "elements": [
+              {
+                "id": "btnBackDm",
+                "kind": "button",
+                "label": "回到私信",
+                "actionId": "backDm"
+              },
+              {
+                "id": "btnPlaceSnack",
+                "kind": "hotspot",
+                "label": "放下夜宵",
+                "actionId": "placeSnack",
+                "region": "table"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "id": "goLounge",
+            "label": "去客厅",
+            "effects": [
+              {
+                "kind": "navigate",
+                "pageId": "lounge"
+              }
+            ]
+          },
+          {
+            "id": "backDm",
+            "label": "回到私信",
+            "effects": [
+              {
+                "kind": "navigate",
+                "pageId": "dm"
+              }
+            ]
+          },
+          {
+            "id": "placeSnack",
+            "label": "放下夜宵",
+            "effects": [
+              {
+                "kind": "setFlag",
+                "key": "snackPlaced",
+                "value": true
+              },
+              {
+                "kind": "event",
+                "text": "你把夜宵放在了茶几上。"
+              }
+            ]
+          }
+        ],
+        "lore": []
+      }
+    },
+    {
+      "id": "c931a575-b7d9-497d-ace7-a8d6e74c31fc",
+      "number": 4,
+      "label": "编辑 合租客厅",
+      "work": {
+        "title": "我的合租室友是主播 · 下播之后",
+        "character": {
+          "name": "林晚",
+          "persona": "你是合租室友林晚，做深夜电台直播。刚下播，说话轻松、熟悉，偶尔有点困。"
+        },
+        "opening": "刚下播。客厅那盏小灯还亮着，你也没睡吗？",
+        "startPageId": "dm",
+        "pages": [
+          {
+            "id": "dm",
+            "title": "室友私信",
+            "layout": "chat",
+            "elements": [
+              {
+                "id": "btnGoLounge",
+                "kind": "button",
+                "label": "去客厅",
+                "actionId": "goLounge"
+              }
+            ]
+          },
+          {
+            "id": "lounge",
+            "title": "合租客厅",
+            "layout": "lounge",
+            "elements": [
+              {
+                "id": "btnBackDm",
+                "kind": "button",
+                "label": "回到私信",
+                "actionId": "backDm"
+              },
+              {
+                "id": "btnPlaceSnack",
+                "kind": "hotspot",
+                "label": "放下夜宵",
+                "actionId": "placeSnack",
+                "region": "table"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "id": "goLounge",
+            "label": "去客厅",
+            "effects": [
+              {
+                "kind": "navigate",
+                "pageId": "lounge"
+              }
+            ]
+          },
+          {
+            "id": "backDm",
+            "label": "回到私信",
+            "effects": [
+              {
+                "kind": "navigate",
+                "pageId": "dm"
+              }
+            ]
+          },
+          {
+            "id": "placeSnack",
+            "label": "放下夜宵",
+            "effects": [
+              {
+                "kind": "setFlag",
+                "key": "snackPlaced",
+                "value": true
+              },
+              {
+                "kind": "event",
+                "text": "你把夜宵放在了茶几上。"
+              }
+            ]
+          }
+        ],
+        "lore": []
+      }
+    },
+    {
+      "id": "c855577f-eb23-49be-bd2f-432be449400f",
+      "number": 5,
+      "label": "新增世界书条目「下播后的口味」：snackPlaced 为真且本轮输入含「夜宵」时生效，保留私信、客厅与茶几热区。",
+      "work": {
+        "title": "我的合租室友是主播 · 下播之后",
+        "character": {
+          "name": "林晚",
+          "persona": "你是合租室友林晚，做深夜电台直播。刚下播，说话轻松、熟悉，偶尔有点困。"
+        },
+        "opening": "刚下播。客厅那盏小灯还亮着，你也没睡吗？",
+        "startPageId": "dm",
+        "pages": [
+          {
+            "id": "dm",
+            "title": "室友私信",
+            "layout": "chat",
+            "elements": [
+              {
+                "id": "btnGoLounge",
+                "kind": "button",
+                "label": "去客厅",
+                "actionId": "goLounge"
+              }
+            ]
+          },
+          {
+            "id": "lounge",
+            "title": "合租客厅",
+            "layout": "lounge",
+            "elements": [
+              {
+                "id": "btnBackDm",
+                "kind": "button",
+                "label": "回到私信",
+                "actionId": "backDm"
+              },
+              {
+                "id": "btnPlaceSnack",
+                "kind": "hotspot",
+                "label": "放下夜宵",
+                "actionId": "placeSnack",
+                "region": "table"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "id": "goLounge",
+            "label": "去客厅",
+            "effects": [
+              {
+                "kind": "navigate",
+                "pageId": "lounge"
+              }
+            ]
+          },
+          {
+            "id": "backDm",
+            "label": "回到私信",
+            "effects": [
+              {
+                "kind": "navigate",
+                "pageId": "dm"
+              }
+            ]
+          },
+          {
+            "id": "placeSnack",
+            "label": "放下夜宵",
+            "effects": [
+              {
+                "kind": "setFlag",
+                "key": "snackPlaced",
+                "value": true
+              },
+              {
+                "kind": "event",
+                "text": "你把夜宵放在了茶几上。"
+              }
+            ]
+          }
+        ],
+        "lore": [
+          {
+            "id": "postStreamTaste",
+            "title": "下播后的口味",
+            "text": "林晚刚下播，这时只惦记咸口。她最爱海苔饭团——糯米裹海苔，中间梅子或鲑鱼，咸香正好，也适合当室友放在茶几上的那一份夜宵。",
+            "condition": {
+              "contains": "夜宵",
+              "flag": "snackPlaced"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

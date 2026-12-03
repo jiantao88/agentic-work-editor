@@ -1,0 +1,15 @@
+{
+  "brand": {
+    "accent": "#103a38",
+    "link": "#163036",
+    "paper": "#ffffff",
+    "ink": "#1d2433"
+  },
+  "dark": {
+    "accent": "#1f726e",
+    "link": "#647f7e",
+    "paper": "#1a1a1a",
+    "ink": "#ffffff"
+  },
+  "source": "colour list"
+}
