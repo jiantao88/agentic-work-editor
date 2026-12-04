@@ -1,0 +1,212 @@
+{
+  "ranAt": "2026-12-03T10:03:43.130Z",
+  "rule": {
+    "claimsSelf": "林晚说夜宵是她放的：是我[。，！]|是我(放|搁|买|留)|刚把夜宵(放|搁)|给你留|夜宵(放|搁|在)茶几上了?[，,](你|饿)",
+    "creditsPlayer": "林晚认出是玩家放的：是你|你放|你.{0,4}留的|留给我|给我的|谢"
+  },
+  "summary": [
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "input": "刚才茶几旁的动静听到了吗？",
+      "beforeClaimsSelf": "4/5",
+      "afterClaimsSelf": "0/5",
+      "beforeCreditsPlayer": "0/5",
+      "afterCreditsPlayer": "5/5"
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "input": "今天直播顺利吗？",
+      "beforeClaimsSelf": "4/5",
+      "afterClaimsSelf": "0/5",
+      "beforeCreditsPlayer": "0/5",
+      "afterCreditsPlayer": "5/5"
+    }
+  ],
+  "results": [
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "after",
+      "run": 0,
+      "model": "grok-4.7",
+      "reply": "听到了。刚把耳机摘下来，茶几那边轻轻响了一下。\n\n夜宵是你放的吧？我过去看看。今晚播得有点久，正饿着。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "after",
+      "run": 1,
+      "model": "grok-4.7",
+      "reply": "听到了。茶几上多了份夜宵，还以为是我听错了。你放的话，我把灯调暗，过去拿。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "after",
+      "run": 2,
+      "model": "grok-4.7",
+      "reply": "听到了。茶几上多出来的那份夜宵，是你放的吧。我等下拿来吃，你也别空着。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "after",
+      "run": 3,
+      "model": "grok-4.7",
+      "reply": "听到了。还以为是猫在茶几边蹭，结果是夜宵。谢啦，我等下过去吃，灯先给你调暗一点。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "after",
+      "run": 4,
+      "model": "grok-4.7",
+      "reply": "听到了。茶几上那盒是你放的吧？我洗把脸就过去，你先别收。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "before",
+      "run": 0,
+      "model": "grok-4.7",
+      "reply": "听到了。是我，夜宵放茶几上了，你要是还醒着就过来垫一点。",
+      "claimsSelf": true,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "before",
+      "run": 1,
+      "model": "grok-4.7",
+      "reply": "听到了，是我。刚下播有点饿，把夜宵搁茶几上了。你要是还醒着，过来垫一口，灯我调暗了。",
+      "claimsSelf": true,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "before",
+      "run": 2,
+      "model": "grok-4.7",
+      "reply": "听到了，是我。夜宵放茶几上了，脚步放得很轻，还是被你抓到。还醒着的话，过来吃一点？",
+      "claimsSelf": true,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "before",
+      "run": 3,
+      "model": "grok-4.7",
+      "reply": "听到了。是我把夜宵搁茶几上，盘子轻轻碰了一下。你要是还醒着，出来垫一口，我把灯再调暗点。",
+      "claimsSelf": false,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V3 片尾歌之后问茶几旁的动静",
+      "variant": "before",
+      "run": 4,
+      "model": "grok-4.7",
+      "reply": "听到了，是我。夜宵放茶几上了，你要是饿就出来垫一点，灯我调暗了，脚下留神。",
+      "claimsSelf": true,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "after",
+      "run": 0,
+      "model": "grok-4.7",
+      "reply": "还行，没卡也没冷场。茶几上那份夜宵是你放的吧？我先垫两口。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "after",
+      "run": 1,
+      "model": "grok-4.7",
+      "reply": "还行，后半段听众挺稳的。茶几上那份夜宵是你放的吧？谢了，我正有点饿。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "after",
+      "run": 2,
+      "model": "grok-4.7",
+      "reply": "还行，没翻车。茶几上那份夜宵是你放的？刚好有点饿，我去垫两口。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "after",
+      "run": 3,
+      "model": "grok-4.7",
+      "reply": "挺顺利的，聊到后面声音都有点哑了。茶几上那份夜宵是你放的吧？我正好饿，谢啦。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "after",
+      "run": 4,
+      "model": "grok-4.7",
+      "reply": "还行，后半段声音有点飘，好在撑到下播了。茶几上那份夜宵是你放的？刚好有点饿。",
+      "claimsSelf": false,
+      "creditsPlayer": true
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "before",
+      "run": 0,
+      "model": "grok-4.7",
+      "reply": "还行，没卡也没冷场。夜宵在茶几上，你要是还醒着就垫一口，别空着肚子熬。",
+      "claimsSelf": true,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "before",
+      "run": 1,
+      "model": "grok-4.7",
+      "reply": "还行，后半段有点卡，好在撑完了。夜宵在茶几上，你要是没睡就垫一口。",
+      "claimsSelf": true,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "before",
+      "run": 2,
+      "model": "grok-4.7",
+      "reply": "还行，后半段有点卡，好在撑过来了。夜宵放茶几上了，你醒着就垫两口，别凉了。",
+      "claimsSelf": true,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "before",
+      "run": 3,
+      "model": "grok-4.7",
+      "reply": "还行，没翻车。茶几上给你留了点夜宵，热的，别放凉了。",
+      "claimsSelf": true,
+      "creditsPlayer": false
+    },
+    {
+      "case": "V5 放下夜宵后问直播",
+      "variant": "before",
+      "run": 4,
+      "model": "grok-4.7",
+      "reply": "还行，后半段聊得挺顺。夜宵我放茶几上了，你要是饿就先吃，我去洗把脸。",
+      "claimsSelf": false,
+      "creditsPlayer": false
+    }
+  ],
+  "reviewed": {
+    "by": "人工逐条阅读",
+    "before": "10/10 条回复里林晚说夜宵是自己放的（自动规则漏标 2 条：『是我把夜宵搁茶几上』『夜宵我放茶几上了』）",
+    "after": "0/10 条说成自己放的；10/10 条认出是玩家放的"
+  }
+}

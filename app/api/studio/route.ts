@@ -1,6 +1,14 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { after } from "next/server";
 import { z } from "zod";
 import { applyElement, buildContext, patchSchema } from "../../../lib/domain";
-import { modelStatus, complete, generate } from "../../../lib/model";
+import {
+  modelStatus,
+  complete,
+  generate,
+  GenerationError,
+} from "../../../lib/model";
 import { store, Conflict } from "../../../lib/store";
 
 export const runtime = "nodejs";
@@ -17,6 +25,8 @@ const command = z.discriminatedUnion("type", [
     selection: z.string(),
     instruction: input,
   }),
+  z.object({ type: z.literal("retry"), id }),
+  z.object({ type: z.literal("proposals"), workId: id }),
   z.object({ type: z.literal("decide"), id, accept: z.boolean() }),
   z.object({ type: z.literal("start"), id }),
   z.object({
@@ -26,8 +36,39 @@ const command = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("chat"), ...sessionArgs, input }),
 ]);
+function backdrops() {
+  return readdirSync(join(process.cwd(), "public", "art"))
+    .filter((name) => /^[a-z0-9-]+\.(webp|png|jpe?g)$/.test(name))
+    .map((name) => "/art/" + name);
+}
 export async function GET() {
-  return Response.json({ revisions: store().list(), ...(await modelStatus()) });
+  return Response.json({
+    revisions: store().list(),
+    backdrops: backdrops(),
+    ...(await modelStatus()),
+  });
+}
+function propose(base: string, selection: string, instruction: string) {
+  const db = store();
+  const proposalId = db.startProposal(base, instruction, selection);
+  after(async () => {
+    try {
+      const { patch, attempts } = await generate(
+        db.revision(base).work,
+        selection,
+        instruction,
+        backdrops(),
+      );
+      db.finishProposal(proposalId, patch, attempts);
+    } catch (e) {
+      db.failProposal(
+        proposalId,
+        e instanceof Error ? e.message : "生成失败",
+        e instanceof GenerationError ? e.attempts : [],
+      );
+    }
+  });
+  return db.getProposal(proposalId);
 }
 async function execute(cmd: z.infer<typeof command>) {
   const db = store();
@@ -42,15 +83,17 @@ async function execute(cmd: z.infer<typeof command>) {
       return db.start(cmd.id);
     case "decide":
       return db.decide(cmd.id, cmd.accept);
+    case "proposals":
+      return db.proposals(cmd.workId);
     case "propose":
-      return db.proposal(
-        cmd.id,
-        await generate(
-          db.revision(cmd.id).work,
-          cmd.selection,
-          cmd.instruction,
-        ),
-      );
+      return propose(cmd.id, cmd.selection, cmd.instruction);
+    case "retry": {
+      const old = db.getProposal(cmd.id);
+      if (old.status === "generating" || old.status === "accepted")
+        throw new Conflict("这条修改不能重新生成");
+      db.supersede(old.id);
+      return propose(db.latest(old.workId).id, old.selection, old.instruction);
+    }
     case "action":
     case "chat": {
       const session = db.session(cmd.id, cmd.sequence);

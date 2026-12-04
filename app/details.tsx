@@ -7,11 +7,16 @@ import {
   elementText,
   flagOptions,
   pageKind,
+  scopeText,
 } from "./describe";
+
+const splitKeywords = (value: string) =>
+  [...new Set(value.split(/[,，、\s]+/).map((k) => k.trim()))].filter(Boolean);
 
 export default function Details({
   work,
   selected,
+  backdrops,
   editable,
   busy,
   save,
@@ -19,6 +24,7 @@ export default function Details({
 }: {
   work: Work;
   selected: string;
+  backdrops: string[];
   editable: boolean;
   busy: boolean;
   save: (summary: string, edit: Operation) => void;
@@ -29,24 +35,36 @@ export default function Details({
   const [name, setName] = useState(
     page?.title ?? lore?.title ?? work.character.name,
   );
+  const [backdrop, setBackdrop] = useState(page?.backdrop ?? "");
   const [persona, setPersona] = useState(work.character.persona);
   const [opening, setOpening] = useState(work.opening);
   const [text, setText] = useState(lore?.text ?? "");
-  const [keyword, setKeyword] = useState(lore?.condition.contains ?? "");
+  const [keywords, setKeywords] = useState(
+    lore?.condition.keywords.join("、") ?? "",
+  );
+  const [depth, setDepth] = useState(lore?.condition.depth ?? 1);
   const [flag, setFlag] = useState(lore?.condition.flag ?? "");
 
   let edit: Operation;
   let changed: boolean;
   if (page) {
-    edit = { op: "putPage", page: { ...page, title: name } };
-    changed = name !== page.title;
+    edit = {
+      op: "putPage",
+      page: { ...page, title: name, backdrop: page.backdrop && backdrop },
+    };
+    changed = name !== page.title || backdrop !== (page.backdrop ?? "");
   } else if (lore) {
-    const condition = { contains: keyword, flag: flag || undefined };
+    const condition = {
+      keywords: splitKeywords(keywords),
+      depth: depth > 1 ? depth : undefined,
+      flag: flag || undefined,
+    };
     edit = { op: "putLore", entry: { ...lore, title: name, text, condition } };
     changed =
       name !== lore.title ||
       text !== lore.text ||
-      keyword !== lore.condition.contains ||
+      condition.keywords.join("、") !== lore.condition.keywords.join("、") ||
+      depth !== (lore.condition.depth ?? 1) ||
       flag !== (lore.condition.flag ?? "");
   } else {
     edit = {
@@ -89,6 +107,22 @@ export default function Details({
             maxLength={200}
           />
         </label>
+        {page?.layout === "scene" && (
+          <label>
+            背景图
+            <select value={backdrop} onChange={(e) => setBackdrop(e.target.value)}>
+              {[...new Set([backdrop, ...backdrops])].map((b) => (
+                <option key={b} value={b}>
+                  {b.replace(/^\/art\//, "")}
+                </option>
+              ))}
+            </select>
+            <small>
+              图片放进 public/art 就能在这里选。可点区域：
+              {(page.regions ?? []).map((r) => r.label).join("、") || "无"}
+            </small>
+          </label>
+        )}
         {!page && !lore && (
           <>
             <label>
@@ -128,10 +162,23 @@ export default function Details({
             <div className="condition">
               <span>什么时候让 AI 读到</span>
               <label>
-                玩家这句话提到
+                看玩家
+                <select
+                  value={depth}
+                  onChange={(e) => setDepth(Number(e.target.value))}
+                >
+                  {[1, 3, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {scopeText(n)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                里提到任一词（用顿号分开）
                 <input
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
+                  value={keywords}
+                  onChange={(e) => setKeywords(e.target.value)}
                   required
                   maxLength={200}
                 />
@@ -149,7 +196,10 @@ export default function Details({
               </label>
               <small>
                 {conditionText(work, {
-                  contains: keyword || "…",
+                  keywords: splitKeywords(keywords).length
+                    ? splitKeywords(keywords)
+                    : ["…"],
+                  depth,
                   flag: flag || undefined,
                 })}
                 。没满足时不会发给 AI。
@@ -165,7 +215,7 @@ export default function Details({
             <ul>
               {page.elements.map((e) => (
                 <li key={e.id}>
-                  <strong>{elementText(e)}</strong>
+                  <strong>{elementText(e, page)}</strong>
                   <small>点击后：{actionText(work, e.actionId)}</small>
                 </li>
               ))}

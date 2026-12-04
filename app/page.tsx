@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Operation, Revision, Session } from "../lib/domain";
-import Assistant, { type Ask, type Proposal } from "./assistant";
+import type { ProposalView } from "../lib/store";
+import Assistant from "./assistant";
 import Details from "./details";
-import { pageKind } from "./describe";
+import { loreHint, pageKind, targetOf } from "./describe";
 import Player, { Trace } from "./player";
 import Icon from "./icons";
 
@@ -25,11 +26,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "请求失败"
 export default function Studio() {
   const [versions, setVersions] = useState<Version[]>([]);
   const [model, setModel] = useState({ provider: "", configured: false });
+  const [backdrops, setBackdrops] = useState<string[]>([]);
   const [rev, setRev] = useState<Revision>();
   const [session, setSession] = useState<Session>();
   const [selected, select] = useState("character");
   const [tab, setTab] = useState<Tab>("play");
-  const [asks, setAsks] = useState<Ask[]>([]);
+  const [proposals, setProposals] = useState<ProposalView[]>([]);
+  const [applyErrors, setApplyErrors] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -38,8 +41,8 @@ export default function Studio() {
   const lock = useRef(false);
   const playLock = useRef(false);
   const sessionId = useRef<string>(undefined);
-  const askKey = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
+  const generation = useRef(0);
 
   const run = useCallback(async (fn: () => Promise<void>) => {
     if (lock.current) return;
@@ -58,9 +61,14 @@ export default function Studio() {
   const refresh = useCallback(async () => {
     const res = await fetch("/api/studio", { cache: "no-store" });
     if (!res.ok) throw new Error("读取本地作品库失败");
-    const data: { revisions: Version[]; provider: string; configured: boolean } =
-      await res.json();
+    const data: {
+      revisions: Version[];
+      backdrops: string[];
+      provider: string;
+      configured: boolean;
+    } = await res.json();
     setVersions(data.revisions);
+    setBackdrops(data.backdrops);
     setModel({ provider: data.provider, configured: data.configured });
     return data.revisions;
   }, []);
@@ -70,10 +78,12 @@ export default function Studio() {
   }, []);
   const open = useCallback(
     async (id: string, keepSelection = false) => {
+      const ticket = ++generation.current;
       const [r, s] = await Promise.all([
         post<Revision>({ type: "open", id }),
         post<Session>({ type: "start", id }),
       ]);
+      if (ticket !== generation.current) return r;
       setRev(r);
       show(s);
       select((current) => {
@@ -97,13 +107,14 @@ export default function Studio() {
   async function play(fn: () => Promise<Session>) {
     if (playLock.current) return false;
     playLock.current = true;
+    const ticket = ++generation.current;
     const started = sessionId.current;
     setError("");
     setPlaying(true);
     try {
       const next = await fn();
-      if (sessionId.current === started) show(next);
-      return true;
+      if (ticket === generation.current && sessionId.current === started) show(next);
+      return ticket === generation.current;
     } catch (e) {
       setError(message(e));
       return false;
@@ -112,41 +123,28 @@ export default function Studio() {
       setPlaying(false);
     }
   }
-  function update(key: number, patch: Partial<Ask>) {
-    setAsks((list) => list.map((a) => (a.key === key ? { ...a, ...patch } : a)));
-  }
-  async function propose(
-    base: Revision,
-    instruction: string,
-    selection: string,
-    target: string,
-  ) {
-    const key = ++askKey.current;
-    setAsks((list) => [
-      ...list,
-      {
-        key,
-        workId: base.workId,
-        selection,
-        target,
-        instruction,
-        baseNumber: base.number,
-        baseWork: base.work,
-        state: "pending",
-      },
-    ]);
-    try {
-      const proposal = await post<Proposal>({
-        type: "propose",
-        id: base.id,
-        selection,
-        instruction,
-      });
-      update(key, { state: "ready", proposal });
-    } catch (e) {
-      update(key, { state: "failed", error: message(e) });
-    }
-  }
+  const workId = rev?.workId;
+  const shownWork = useRef<string>(undefined);
+  shownWork.current = workId;
+  const loadProposals = useCallback(async (id: string) => {
+    const list = await post<ProposalView[]>({ type: "proposals", workId: id });
+    if (shownWork.current === id) setProposals(list);
+    return list;
+  }, []);
+  const generating = proposals.some((p) => p.status === "generating");
+  useEffect(() => {
+    if (!workId) return;
+    setProposals([]);
+    void loadProposals(workId).catch((e) => setError(message(e)));
+  }, [workId, loadProposals]);
+  useEffect(() => {
+    if (!workId || !generating) return;
+    const timer = setInterval(
+      () => void loadProposals(workId).catch(() => {}),
+      2000,
+    );
+    return () => clearInterval(timer);
+  }, [workId, generating, loadProposals]);
 
   const works = [...new Set(versions.map((v) => v.workId))].map(
     (workId) => versions.find((v) => v.workId === workId)!,
@@ -157,9 +155,8 @@ export default function Studio() {
   const work = rev?.work;
   const page = work?.pages.find((p) => selected === "page:" + p.id);
   const lore = work?.lore.find((l) => selected === "lore:" + l.id);
-  const target = page?.title ?? lore?.title ?? "角色与开场";
-  const threadAsks = asks.filter((a) => a.workId === rev?.workId);
-  const waiting = threadAsks.some((a) => a.state === "ready");
+  const target = work ? targetOf(work, selected) : "";
+  const waiting = proposals.some((p) => p.status === "pending");
 
   function save(summary: string, edit: Operation) {
     void run(async () => {
@@ -172,44 +169,43 @@ export default function Studio() {
       await open(r.id, true);
     });
   }
-  function apply(ask: Ask) {
+  function apply(p: ProposalView) {
     void run(async () => {
       try {
-        const r = await post<Revision>({
-          type: "decide",
-          id: ask.proposal!.id,
-          accept: true,
-        });
-        update(ask.key, { state: "applied", applied: r.number, error: "" });
+        const r = await post<Revision>({ type: "decide", id: p.id, accept: true });
+        setApplyErrors(({ [p.id]: _, ...rest }) => rest);
         await refresh();
         await open(r.id, true);
       } catch (e) {
-        update(ask.key, { error: message(e) });
+        setApplyErrors((all) => ({ ...all, [p.id]: message(e) }));
+        await refresh();
       }
+      await loadProposals(p.workId);
     });
   }
-  function dismiss(ask: Ask) {
+  function dismiss(p: ProposalView) {
     void run(async () => {
-      await post({ type: "decide", id: ask.proposal!.id, accept: false }).catch(
-        () => {},
-      );
-      update(ask.key, { state: "dismissed" });
+      await post({ type: "decide", id: p.id, accept: false }).catch(() => {});
+      await loadProposals(p.workId);
     });
   }
-  function retry(ask: Ask) {
+  function retry(p: ProposalView) {
     void run(async () => {
       const list = await refresh();
-      const head = list.find((v) => v.workId === ask.workId)!;
-      const base = rev?.id === head.id ? rev : await open(head.id, true);
-      if (ask.state === "ready") update(ask.key, { state: "replaced" });
-      void propose(base, ask.instruction, ask.selection, ask.target);
+      const head = list.find((v) => v.workId === p.workId)!;
+      if (rev?.id !== head.id) await open(head.id, true);
+      await post({ type: "retry", id: p.id });
+      await loadProposals(p.workId);
     });
   }
   function send() {
-    if (!rev || !editable || !draft.trim()) return;
-    if (asks.some((a) => a.state === "pending")) return;
-    void propose(rev, draft.trim(), selected, target);
-    setDraft("");
+    if (!rev || !editable || !draft.trim() || generating) return;
+    const instruction = draft.trim();
+    void run(async () => {
+      await post({ type: "propose", id: rev.id, selection: selected, instruction });
+      setDraft("");
+      await loadProposals(rev.workId);
+    });
   }
 
   const item = (id: string, title: string, hint: string) => (
@@ -359,7 +355,7 @@ export default function Studio() {
               {work.lore.length ? (
                 <ul>
                   {work.lore.map((l) =>
-                    item("lore:" + l.id, l.title, "提到「" + l.condition.contains + "」时"),
+                    item("lore:" + l.id, l.title, loreHint(l.condition)),
                   )}
                 </ul>
               ) : (
@@ -370,6 +366,7 @@ export default function Studio() {
               key={rev.id + selected}
               work={work}
               selected={selected}
+              backdrops={backdrops}
               editable={editable}
               busy={busy}
               save={save}
@@ -433,7 +430,8 @@ export default function Studio() {
           </main>
 
           <Assistant
-            asks={threadAsks}
+            proposals={proposals}
+            errors={applyErrors}
             latest={latest}
             editable={editable}
             busy={busy}

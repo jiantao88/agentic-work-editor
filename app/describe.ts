@@ -1,12 +1,25 @@
-import type { Element, Operation, Work } from "../lib/domain";
+import type { Element, Operation, Page, Work } from "../lib/domain";
 
 type Effect = Work["actions"][number]["effects"][number];
 type Condition = Work["lore"][number]["condition"];
 
-const regions = { table: "茶几", sofa: "沙发" } as const;
-
 export const pageKind = (layout: string) =>
   layout === "chat" ? "私信" : "场景";
+
+export function targetOf(work: Work, selection: string) {
+  const page = work.pages.find((p) => selection === "page:" + p.id);
+  const lore = work.lore.find((l) => selection === "lore:" + l.id);
+  return page?.title ?? lore?.title ?? "角色与开场";
+}
+
+const keywordList = (condition: Condition) =>
+  condition.keywords.map((k) => "「" + k + "」").join("或");
+
+export const scopeText = (depth = 1) =>
+  depth === 1 ? "这句话" : "最近 " + depth + " 句话";
+
+export const loreHint = (condition: Condition) =>
+  "提到" + keywordList(condition) + "时";
 
 export function flagAction(work: Work, key: string) {
   return work.actions.find((a) =>
@@ -26,10 +39,10 @@ export function flagOptions(work: Work) {
   }));
 }
 
-export function elementText(e: Element) {
-  return e.kind === "hotspot"
-    ? regions[e.region] + "上的「" + e.label + "」"
-    : "「" + e.label + "」按钮";
+export function elementText(e: Element, page?: Page) {
+  if (e.kind !== "hotspot") return "「" + e.label + "」按钮";
+  const region = page?.regions?.find((r) => r.id === e.region);
+  return (region?.label ?? e.region) + "上的「" + e.label + "」";
 }
 
 function effectText(work: Work, fx: Effect) {
@@ -56,9 +69,10 @@ export function actionText(work: Work, actionId: string) {
 export function conditionText(work: Work, condition: Condition) {
   const flag = condition.flag && flagAction(work, condition.flag);
   return (
-    "玩家这句话提到「" +
-    condition.contains +
-    "」" +
+    "玩家" +
+    scopeText(condition.depth) +
+    "里提到" +
+    keywordList(condition) +
     (condition.flag ? "，并且已经「" + (flag ?? condition.flag) + "」" : "") +
     "时生效"
   );
@@ -67,40 +81,59 @@ export function conditionText(work: Work, condition: Condition) {
 export function missReason(
   work: Work,
   condition: Condition,
-  match: { keyword: boolean; state: boolean },
+  match: { keyword: string | null; state: boolean },
 ) {
-  if (!match.keyword) return "这句话没提到「" + condition.contains + "」";
+  if (match.keyword === null)
+    return scopeText(condition.depth) + "里没提到" + keywordList(condition);
   const flag = condition.flag && flagAction(work, condition.flag);
   return "还没有「" + (flag ?? condition.flag) + "」";
 }
 
-function elementChange(after: Work, prev: Element | undefined, next: Element) {
-  if (!prev)
-    return "加入" + elementText(next) + "：" + actionText(after, next.actionId);
+function elementChange(
+  after: Work,
+  pageId: string,
+  prev: Element | undefined,
+  next: Element,
+  before?: Page,
+) {
+  const page = after.pages.find((p) => p.id === pageId);
+  const now = elementText(next, page);
+  if (!prev) return "加入" + now + "：" + actionText(after, next.actionId);
+  const was = elementText(prev, before ?? page);
   const parts: string[] = [];
-  if (elementText(prev) !== elementText(next))
-    parts.push(elementText(prev) + "改为" + elementText(next));
+  if (was !== now) parts.push(was + "改为" + now);
   if (prev.actionId !== next.actionId)
     parts.push("点击后改为：" + actionText(after, next.actionId));
   else if (parts.length) parts.push("点击效果不变");
-  return parts.join("，") || elementText(next) + "没有变化";
+  return parts.join("，") || now + "没有变化";
 }
 
-export function describeOperation(base: Work, after: Work, op: Operation) {
+export function describeOperation(base: Work, result: Work | undefined, op: Operation) {
+  const after = result ?? base;
   switch (op.op) {
     case "putPage": {
       const before = base.pages.find((p) => p.id === op.page.id);
       const details: string[] = [];
       if (before && before.title !== op.page.title)
         details.push("名称改为「" + op.page.title + "」");
+      if (op.page.backdrop && op.page.backdrop !== before?.backdrop)
+        details.push("背景图用 " + op.page.backdrop);
+      const regions = op.page.regions ?? [];
+      const added = regions.filter(
+        (r) => !before?.regions?.some((x) => x.id === r.id),
+      );
+      if (added.length)
+        details.push(
+          "可点区域：" + added.map((r) => r.label).join("、"),
+        );
       for (const e of op.page.elements) {
         const prev = before?.elements.find((x) => x.id === e.id);
         if (!prev || JSON.stringify(prev) !== JSON.stringify(e))
-          details.push(elementChange(after, prev, e));
+          details.push(elementChange(after, op.page.id, prev, e, before));
       }
       for (const prev of before?.elements ?? [])
         if (!op.page.elements.some((e) => e.id === prev.id))
-          details.push("移除" + elementText(prev));
+          details.push("移除" + elementText(prev, before));
       return {
         title: before
           ? "修改" + pageKind(before.layout) + "「" + before.title + "」"
@@ -110,12 +143,11 @@ export function describeOperation(base: Work, after: Work, op: Operation) {
     }
     case "putElement": {
       const page = after.pages.find((p) => p.id === op.pageId);
-      const prev = base.pages
-        .find((p) => p.id === op.pageId)
-        ?.elements.find((e) => e.id === op.element.id);
+      const before = base.pages.find((p) => p.id === op.pageId);
+      const prev = before?.elements.find((e) => e.id === op.element.id);
       return {
         title: "调整「" + (page?.title ?? op.pageId) + "」",
-        details: [elementChange(after, prev, op.element)],
+        details: [elementChange(after, op.pageId, prev, op.element, before)],
       };
     }
     case "putAction": {

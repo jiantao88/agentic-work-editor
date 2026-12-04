@@ -1,26 +1,12 @@
 "use client";
 import { useEffect, useRef } from "react";
-import type { Patch, Work } from "../lib/domain";
-import { describeOperation } from "./describe";
+import type { ProposalView } from "../lib/store";
+import { describeOperation, targetOf } from "./describe";
 import Icon from "./icons";
 
-export type Proposal = { id: string; base: string; patch: Patch; result: Work };
-export type Ask = {
-  key: number;
-  workId: string;
-  selection: string;
-  target: string;
-  instruction: string;
-  baseNumber: number;
-  baseWork: Work;
-  state: "pending" | "ready" | "failed" | "applied" | "dismissed" | "replaced";
-  proposal?: Proposal;
-  error?: string;
-  applied?: number;
-};
-
 export default function Assistant({
-  asks,
+  proposals,
+  errors,
   latest,
   editable,
   busy,
@@ -34,7 +20,8 @@ export default function Assistant({
   retry,
   inputRef,
 }: {
-  asks: Ask[];
+  proposals: ProposalView[];
+  errors: Record<string, string>;
   latest: { id: string; number: number };
   editable: boolean;
   busy: boolean;
@@ -43,16 +30,17 @@ export default function Assistant({
   draft: string;
   setDraft: (value: string) => void;
   send: () => void;
-  apply: (ask: Ask) => void;
-  dismiss: (ask: Ask) => void;
-  retry: (ask: Ask) => void;
+  apply: (p: ProposalView) => void;
+  dismiss: (p: ProposalView) => void;
+  retry: (p: ProposalView) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  const pending = asks.some((a) => a.state === "pending");
+  const generating = proposals.some((p) => p.status === "generating");
+  const settled = proposals.filter((p) => p.status !== "generating").length;
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [asks.length, pending]);
+  }, [proposals.length, settled]);
   return (
     <section className="assistant">
       <header className="pane-head">
@@ -60,22 +48,23 @@ export default function Assistant({
         <small title="当前使用的模型">{provider}</small>
       </header>
       <div className="thread" ref={list}>
-        {asks.length === 0 && (
+        {proposals.length === 0 && (
           <div className="intro">
             <p>用平常的话说想怎么改，比如加一个场景、挪一个按钮、补一条设定。</p>
             <p>AI 会先列出要改的地方。你点「应用」后才会生成新版本，旧版本一直能试玩。</p>
           </div>
         )}
-        {asks.map((ask) => (
-          <div className="turn" key={ask.key}>
+        {proposals.map((p) => (
+          <div className="turn" key={p.id}>
             <div className="ask">
               <small>
-                改「{ask.target}」· 基于 V{ask.baseNumber}
+                改「{targetOf(p.baseWork, p.selection)}」· 基于 V{p.baseNumber}
               </small>
-              <p>{ask.instruction}</p>
+              <p>{p.instruction}</p>
             </div>
             <Reply
-              ask={ask}
+              proposal={p}
+              error={errors[p.id]}
               latest={latest}
               busy={busy}
               apply={apply}
@@ -120,9 +109,9 @@ export default function Assistant({
           <small>⌘ / Ctrl + Enter 发送</small>
           <button
             className="primary"
-            disabled={!editable || pending || !draft.trim()}
+            disabled={!editable || generating || !draft.trim()}
           >
-            {pending ? "AI 正在改…" : "发送"}
+            {generating ? "AI 正在改…" : "发送"}
           </button>
         </div>
       </form>
@@ -130,46 +119,87 @@ export default function Assistant({
   );
 }
 
+function Attempts({ proposal }: { proposal: ProposalView }) {
+  const { attempts } = proposal;
+  if (!attempts.length) return null;
+  const repaired = attempts.filter((a) => a.error).length;
+  return (
+    <details className="raw attempts">
+      <summary>
+        AI 的回复记录（{attempts.length} 次
+        {repaired > 0 && proposal.status !== "failed"
+          ? "，前 " + repaired + " 次不合格已自动退回重写"
+          : ""}
+        ）
+      </summary>
+      <ol>
+        {attempts.map((a, i) => (
+          <li key={i}>
+            <small>
+              第 {i + 1} 次 · {a.model}
+              {a.error ? " · 不合格" : " · 通过校验"}
+            </small>
+            {a.error && <p className="reason">退回原因：{a.error}</p>}
+            <pre>{a.output}</pre>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 function Reply({
-  ask,
+  proposal,
+  error,
   latest,
   busy,
   apply,
   dismiss,
   retry,
 }: {
-  ask: Ask;
+  proposal: ProposalView;
+  error?: string;
   latest: { id: string; number: number };
   busy: boolean;
-  apply: (ask: Ask) => void;
-  dismiss: (ask: Ask) => void;
-  retry: (ask: Ask) => void;
+  apply: (p: ProposalView) => void;
+  dismiss: (p: ProposalView) => void;
+  retry: (p: ProposalView) => void;
 }) {
-  if (ask.state === "pending")
+  const { status, patch, result } = proposal;
+  if (status === "generating")
     return (
       <div className="reply muted" role="status">
-        正在读作品并整理修改，通常要半分钟左右…
+        正在读作品并整理修改，通常要半分钟左右。刷新页面也不会丢。
       </div>
     );
-  if (ask.state === "failed")
+  if (status === "failed")
     return (
       <div className="reply failed" role="alert">
         <p>这次没生成可用的修改，作品没有变化。</p>
-        <p className="reason">{ask.error}</p>
-        <button className="link" disabled={busy} onClick={() => retry(ask)}>
-          在 V{latest.number} 上再试一次
-        </button>
+        <p className="reason">{proposal.error}</p>
+        <Attempts proposal={proposal} />
+        <div className="decide">
+          <button className="link" disabled={busy} onClick={() => retry(proposal)}>
+            在 V{latest.number} 上再试一次
+          </button>
+          <button className="link" disabled={busy} onClick={() => dismiss(proposal)}>
+            不要了
+          </button>
+        </div>
       </div>
     );
-  const { proposal } = ask;
-  if (!proposal) return null;
+  if (!patch) {
+    if (status === "superseded")
+      return <p className="outcome">已重新生成，见下一条。</p>;
+    return <p className="outcome">已放弃，作品没有变化。</p>;
+  }
   const stale = proposal.base !== latest.id;
   return (
-    <article className={"reply " + ask.state}>
-      <p className="summary">{proposal.patch.summary}</p>
+    <article className={"reply " + (status === "pending" ? "ready" : status)}>
+      <p className="summary">{patch.summary}</p>
       <ol className="changes">
-        {proposal.patch.operations.map((op, i) => {
-          const change = describeOperation(ask.baseWork, proposal.result, op);
+        {patch.operations.map((op, i) => {
+          const change = describeOperation(proposal.baseWork, result, op);
           return (
             <li key={i}>
               <strong>{change.title}</strong>
@@ -180,26 +210,33 @@ function Reply({
           );
         })}
       </ol>
+      {status === "pending" && proposal.outside.length > 0 && (
+        <p className="scope" role="note">
+          注意：你选的是「{targetOf(proposal.baseWork, proposal.selection)}」，这条修改还动了
+          {proposal.outside.join("、")}。确认是你想要的再应用。
+        </p>
+      )}
+      <Attempts proposal={proposal} />
       <details className="raw">
         <summary>查看修改数据</summary>
-        <pre>{JSON.stringify(proposal.patch.operations, null, 2)}</pre>
+        <pre>{JSON.stringify(patch.operations, null, 2)}</pre>
       </details>
-      {ask.state === "ready" && (
+      {status === "pending" && (
         <>
-          {(stale || ask.error) && (
+          {(stale || error) && (
             <div className="notice" role="alert">
-              {ask.error ? (
-                <p>没能应用：{ask.error}</p>
+              {error ? (
+                <p>没能应用：{error}</p>
               ) : (
                 <p>
-                  这条修改基于 V{ask.baseNumber}，但作品之后又改过（现在是 V
+                  这条修改基于 V{proposal.baseNumber}，但作品之后又改过（现在是 V
                   {latest.number}）。直接应用会被拒绝。
                 </p>
               )}
               <button
                 className="link"
                 disabled={busy}
-                onClick={() => retry(ask)}
+                onClick={() => retry(proposal)}
               >
                 按 V{latest.number} 重新生成
                 <Icon name="arrow" />
@@ -210,23 +247,23 @@ function Reply({
             <button
               className="primary"
               disabled={busy}
-              onClick={() => apply(ask)}
+              onClick={() => apply(proposal)}
             >
               应用
             </button>
-            <button disabled={busy} onClick={() => dismiss(ask)}>
+            <button disabled={busy} onClick={() => dismiss(proposal)}>
               不要了
             </button>
           </div>
         </>
       )}
-      {ask.state === "applied" && (
-        <p className="outcome">已应用，生成了 V{ask.applied}。试玩区已换成新版本。</p>
+      {status === "accepted" && (
+        <p className="outcome">
+          已应用，生成了 V{proposal.appliedNumber}。试玩区已换成新版本。
+        </p>
       )}
-      {ask.state === "dismissed" && (
-        <p className="outcome">已放弃，作品没有变化。</p>
-      )}
-      {ask.state === "replaced" && (
+      {status === "rejected" && <p className="outcome">已放弃，作品没有变化。</p>}
+      {status === "superseded" && (
         <p className="outcome">已按最新版本重新生成，见下一条。这条不会再用。</p>
       )}
     </article>

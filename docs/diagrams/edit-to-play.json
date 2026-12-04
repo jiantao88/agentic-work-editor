@@ -29,8 +29,8 @@
     ["runtime","db","核对会话序号，保存本轮请求与回复"]
   ],
   "evidence":[
-    {"id":"editor","file":"app/api/studio/route.ts","line":45,"note":"生成提案"},
-    {"id":"db","file":"lib/store.ts","line":109,"note":"确认提案并提交修订"},
-    {"id":"runtime","file":"app/api/studio/route.ts","line":64,"note":"组装本轮上下文并请求模型"}
+    {"id":"editor","file":"app/api/studio/route.ts","line":51,"note":"生成提案"},
+    {"id":"db","file":"lib/store.ts","line":231,"note":"确认提案并提交修订"},
+    {"id":"runtime","file":"app/api/studio/route.ts","line":107,"note":"组装本轮上下文并请求模型"}
   ]
 }

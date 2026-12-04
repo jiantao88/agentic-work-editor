@@ -3,10 +3,21 @@ import { test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyElement, buildContext, type Patch } from "../lib/domain";
+import {
+  applyElement,
+  applyPatch,
+  buildContext,
+  HISTORY_LIMIT,
+  outsideSelection,
+  upgradePatch,
+  upgradeWork,
+  validate,
+  type Patch,
+} from "../lib/domain";
 import { Conflict, openStore } from "../lib/store";
 import { examples } from "../lib/example";
-import { generate } from "../lib/model";
+import { generate, GenerationError } from "../lib/model";
+import { placeSpot } from "../app/scene";
 import { Agent } from "@cursor/sdk";
 import { cursorComplete } from "../lib/cursor";
 
@@ -140,17 +151,315 @@ test("编辑助手将选中对象和操作格式发给模型，仅接受格式�
       },
     );
     const r = db.create("契约验证");
-    const patch = await generate(r.work, "page:dm", "新增客厅");
-    assert.equal(db.proposal(r.id, patch).result.pages.length, 2);
+    const { patch, attempts } = await generate(r.work, "page:dm", "新增客厅");
+    assert.equal(attempts.length, 1);
+    assert.equal(db.proposal(r.id, patch).result?.pages.length, 2);
   } finally {
+    restore();
+    db.close();
+  }
+  function restore() {
     if (provider === undefined) delete process.env.LLM_PROVIDER;
     else process.env.LLM_PROVIDER = provider;
     if (url === undefined) delete process.env.LLM_BASE_URL;
     else process.env.LLM_BASE_URL = url;
     if (model === undefined) delete process.env.LLM_MODEL;
     else process.env.LLM_MODEL = model;
+  }
+});
+
+function fakeModel(t: { mock: { method: Function } }, replies: string[]) {
+  const saved = ["LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL"].map(
+    (k) => [k, process.env[k]] as const,
+  );
+  process.env.LLM_PROVIDER = "openai-compatible";
+  process.env.LLM_BASE_URL = "http://model.invalid/v1";
+  process.env.LLM_MODEL = "contract-test";
+  const requests: { role: string; content: string }[][] = [];
+  t.mock.method(globalThis, "fetch", async (_: string, options: RequestInit) => {
+    requests.push(JSON.parse(String(options.body)).messages);
+    return Response.json({
+      choices: [{ message: { content: replies[requests.length - 1] } }],
+    });
+  });
+  return {
+    requests,
+    restore() {
+      for (const [k, v] of saved)
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    },
+  };
+}
+
+test("编辑助手把校验错误回传给模型自动重写，三次都不合格才报错", async (t) => {
+  const db = openStore(":memory:");
+  const broken = structuredClone(examples[0]);
+  const page = broken.operations[0];
+  if (page.op === "putPage") page.page.backdrop = undefined;
+  const model = fakeModel(t, [
+    "我来帮你加客厅：",
+    JSON.stringify(broken),
+    JSON.stringify(examples[0]),
+  ]);
+  try {
+    const r = db.create("自我修正");
+    const { patch, attempts } = await generate(r.work, "page:dm", "新增客厅");
+    assert.equal(patch.summary, examples[0].summary);
+    assert.deepEqual(
+      attempts.map((a) => !!a.error),
+      [true, true, false],
+    );
+    assert.match(attempts[0].error!, /JSON/);
+    assert.match(attempts[1].error!, /缺少背景图/);
+    const retry = model.requests[2];
+    assert.equal(retry.at(-2)?.role, "assistant");
+    assert.match(retry.at(-1)!.content, /缺少背景图/);
+
+    model.requests.length = 0;
+    t.mock.restoreAll();
+    fakeModel(t, ["不行", "还是不行", "{}"]);
+    await assert.rejects(generate(r.work, "page:dm", "新增客厅"), (e) => {
+      assert.ok(e instanceof GenerationError);
+      assert.equal(e.attempts.length, 3);
+      return true;
+    });
+  } finally {
+    model.restore();
     db.close();
   }
+});
+
+test("修改建议存在库里：重开后还在，中断的生成标记失败，重新生成会替代旧的", () => {
+  const dir = mkdtempSync(join(tmpdir(), "studio-"));
+  const path = join(dir, "test.sqlite");
+  try {
+    const first = openStore(path);
+    const r = first.create("任务状态");
+    const ready = first.startProposal(r.id, "加客厅", "page:dm");
+    first.finishProposal(ready, examples[0], [
+      { model: "m", output: "x", error: "不是合法的 JSON" },
+      { model: "m", output: JSON.stringify(examples[0]) },
+    ]);
+    const interrupted = first.startProposal(r.id, "加阳台", "page:dm");
+    first.close();
+
+    const second = openStore(path);
+    try {
+      const list = second.proposals(r.workId);
+      assert.deepEqual(
+        list.map((p) => [p.instruction, p.status]),
+        [
+          ["加客厅", "pending"],
+          ["加阳台", "failed"],
+        ],
+      );
+      assert.equal(list[0].attempts.length, 2);
+      assert.equal(list[0].result?.pages.length, 2);
+      assert.match(list[1].error!, /服务重启/);
+      second.supersede(interrupted);
+      assert.equal(second.getProposal(interrupted).status, "superseded");
+      const v2 = second.decide(ready, true)!;
+      assert.equal(second.getProposal(ready).status, "accepted");
+      assert.equal(second.getProposal(ready).appliedNumber, v2.number);
+      assert.throws(() => second.decide(ready, false), Conflict);
+    } finally {
+      second.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("修改超出选中对象时列出被波及的已有对象", () => {
+  const db = openStore(":memory:");
+  try {
+    const v1 = db.create("范围");
+    const v2 = db.decide(db.proposal(v1.id, examples[0]).id, true)!;
+    const work = v2.work;
+    assert.deepEqual(outsideSelection(work, "page:living", examples[1]), []);
+    assert.deepEqual(outsideSelection(work, "page:dm", examples[1]), [
+      "页面「深夜客厅」",
+    ]);
+    const recast: Patch = {
+      summary: "改名",
+      operations: [
+        { op: "putCharacter", character: work.character, opening: "嗨" },
+      ],
+    };
+    assert.deepEqual(outsideSelection(work, "page:dm", recast), ["角色与开场"]);
+    assert.deepEqual(outsideSelection(work, "character", recast), []);
+    assert.deepEqual(
+      db.proposal(v2.id, recast, "page:dm").outside,
+      ["角色与开场"],
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test("世界书支持多个关键词和回看最近几句，对话记录只带最近 20 条", () => {
+  const db = openStore(":memory:");
+  try {
+    const versions = db.list().filter((v) => v.label.startsWith("示例 · "));
+    const { work } = db.revision(versions[0].id);
+    work.lore[0].condition = {
+      keywords: ["夜宵", "饭团"],
+      depth: 3,
+      flag: "snackPlaced",
+    };
+    let s = db.start(versions[0].id);
+    for (const id of ["door", "serve", "back"]) s = applyElement(work, s, id);
+    assert.equal(buildContext(work, s, "饭团还热吗").matches[0].keyword, "饭团");
+    s.messages.push(
+      { role: "user", content: "夜宵放好了" },
+      { role: "assistant", content: "嗯" },
+      { role: "user", content: "今天几点睡" },
+      { role: "assistant", content: "一会儿" },
+    );
+    const recent = buildContext(work, s, "晚安");
+    assert.equal(recent.matches[0].hit, true);
+    assert.equal(recent.matches[0].keyword, "夜宵");
+    s.messages.push({ role: "user", content: "明天见" });
+    assert.equal(buildContext(work, s, "晚安").matches[0].hit, false);
+
+    for (let i = 0; i < 30; i++)
+      s.messages.push({ role: i % 2 ? "assistant" : "user", content: "第" + i + "句" });
+    const long = buildContext(work, s, "还在吗");
+    assert.equal(long.messages.length, 1 + HISTORY_LIMIT + 1);
+    assert.equal(long.omitted, s.messages.length - HISTORY_LIMIT);
+    assert.equal(long.messages.at(-2)?.content, "第29句");
+  } finally {
+    db.close();
+  }
+});
+
+test("场景事件以玩家视角写进上下文，不会被当成角色自己做的事", () => {
+  const db = openStore(":memory:");
+  try {
+    const versions = db.list().filter((v) => v.label.startsWith("示例 · "));
+    const { work } = db.revision(versions[0].id);
+    let s = db.start(versions[0].id);
+    for (const id of ["door", "serve", "back"]) s = applyElement(work, s, id);
+    const { messages } = buildContext(work, s, "看到了吗");
+    assert.match(messages[0].content, /场景事件.*是玩家.*不是林晚/);
+    const event = messages.find((m) => m.content.includes("你把夜宵放在了茶几上"))!;
+    assert.equal(event.role, "system");
+    assert.match(event.content, /^场景事件：玩家（不是林晚）/);
+  } finally {
+    db.close();
+  }
+});
+
+test("新增场景只需要数据和一张图：阳台场景不改代码即可试玩", () => {
+  const db = openStore(":memory:");
+  try {
+    const versions = db.list().filter((v) => v.label.startsWith("示例 · "));
+    const balcony: Patch = {
+      summary: "加入阳台",
+      operations: [
+        {
+          op: "putPage",
+          page: {
+            id: "balcony",
+            title: "阳台",
+            layout: "scene",
+            backdrop: "/art/balcony.webp",
+            regions: [{ id: "railing", label: "栏杆", x: 30, y: 60 }],
+            elements: [
+              { id: "lean", kind: "hotspot", region: "railing", label: "靠着栏杆", actionId: "lean" },
+              { id: "in", kind: "button", label: "回到私信", actionId: "return_dm" },
+            ],
+          },
+        },
+        {
+          op: "putAction",
+          action: {
+            id: "to_balcony",
+            label: "去阳台",
+            effects: [{ kind: "navigate", pageId: "balcony" }],
+          },
+        },
+        {
+          op: "putAction",
+          action: {
+            id: "lean",
+            label: "靠着栏杆",
+            effects: [{ kind: "event", text: "你在阳台吹了会儿风。" }],
+          },
+        },
+        {
+          op: "putElement",
+          pageId: "dm",
+          element: { id: "to_balcony", kind: "button", label: "去阳台", actionId: "to_balcony" },
+        },
+      ],
+    };
+    const next = db.decide(db.proposal(versions[0].id, balcony).id, true)!;
+    let s = db.start(next.id);
+    for (const id of ["to_balcony", "lean", "in"]) s = applyElement(next.work, s, id);
+    assert.equal(s.pageId, "dm");
+    assert.equal(s.messages.at(-1)?.content, "你在阳台吹了会儿风。");
+
+    const missing = structuredClone(balcony);
+    const page = missing.operations[0];
+    if (page.op === "putPage") page.page.elements[0] = { ...page.page.elements[0], region: "sofa" } as never;
+    assert.throws(() => db.proposal(next.id, missing), /没有区域 sofa/);
+  } finally {
+    db.close();
+  }
+});
+
+test("热区坐标按背景图的铺满裁切换算，裁出画面的收到边缘", () => {
+  const image = { width: 1280, height: 960 };
+  const same = placeSpot({ x: 52, y: 74 }, { width: 640, height: 480 }, image);
+  assert.deepEqual(
+    [same.left, same.top, same.clipped],
+    [0.52 * 640, 0.74 * 480, false],
+  );
+  const phone = { width: 390, height: 700 };
+  const scale = 700 / 960;
+  const center = placeSpot({ x: 50, y: 50 }, phone, image);
+  assert.ok(Math.abs(center.left - 195) < 1e-9);
+  const table = placeSpot({ x: 52, y: 74 }, phone, image);
+  assert.ok(
+    Math.abs(table.left - ((390 - 1280 * scale) / 2 + 0.52 * 1280 * scale)) < 1e-9,
+  );
+  assert.equal(table.clipped, false);
+  const chair = placeSpot({ x: 82, y: 66 }, phone, image);
+  assert.deepEqual([chair.left, chair.clipped, chair.end], [390 - 14, true, true]);
+});
+
+test("旧格式的作品和提案（lounge 布局、单个关键词）读出时自动升级", () => {
+  const legacy = upgradeWork({
+    ...examples[0],
+    title: "旧作品",
+    character: { name: "林晚", persona: "室友" },
+    opening: "嗨",
+    startPageId: "dm",
+    pages: [
+      { id: "dm", title: "私信", layout: "chat", elements: [] },
+      {
+        id: "room",
+        title: "客厅",
+        layout: "lounge",
+        elements: [{ id: "s", kind: "hotspot", region: "table", label: "放", actionId: "a" }],
+      },
+    ],
+    actions: [{ id: "a", label: "放", effects: [{ kind: "setFlag", key: "k", value: true }] }],
+    lore: [{ id: "l", title: "口味", text: "咸口", condition: { contains: "夜宵", flag: "k" } }],
+  });
+  const work = validate(legacy);
+  assert.equal(work.pages[1].layout, "scene");
+  assert.equal(work.pages[1].backdrop, "/art/night-lounge.webp");
+  assert.deepEqual(work.lore[0].condition.keywords, ["夜宵"]);
+  const patch = upgradePatch({
+    summary: "旧提案",
+    operations: [
+      { op: "putLore", entry: { id: "l", title: "口味", text: "甜口", condition: { contains: "饭团" } } },
+    ],
+  }) as unknown as Patch;
+  assert.deepEqual(applyPatch(work, patch).lore[0].condition.keywords, ["饭团"]);
 });
 
 test("Cursor SDK 接收当轮完整上下文，返回实际模型名并关闭本轮 Agent", async (t) => {

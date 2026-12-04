@@ -24,7 +24,12 @@ export const examples: Patch[] = [
         page: {
           id: "living",
           title: "深夜客厅",
-          layout: "lounge",
+          layout: "scene",
+          backdrop: "/art/night-lounge.webp",
+          regions: [
+            { id: "table", label: "茶几", x: 52, y: 74 },
+            { id: "sofa", label: "沙发", x: 40, y: 52 },
+          ],
           elements: [
             {
               id: "serve",
@@ -105,7 +110,7 @@ export const examples: Patch[] = [
           id: "late_meal",
           title: "下播后的口味",
           text: "你下播后只吃咸口，最爱海苔饭团。",
-          condition: { flag: "snackPlaced", contains: "夜宵" },
+          condition: { flag: "snackPlaced", keywords: ["夜宵"] },
         },
       },
     ],

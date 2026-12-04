@@ -54,7 +54,22 @@
           {
             "id": "lounge",
             "title": "深夜客厅",
-            "layout": "lounge",
+            "layout": "scene",
+            "backdrop": "/art/night-lounge.webp",
+            "regions": [
+              {
+                "id": "table",
+                "label": "茶几",
+                "x": 52,
+                "y": 74
+              },
+              {
+                "id": "sofa",
+                "label": "沙发",
+                "x": 40,
+                "y": 52
+              }
+            ],
             "elements": [
               {
                 "id": "btnBackDm",
@@ -140,7 +155,22 @@
           {
             "id": "lounge",
             "title": "深夜客厅",
-            "layout": "lounge",
+            "layout": "scene",
+            "backdrop": "/art/night-lounge.webp",
+            "regions": [
+              {
+                "id": "table",
+                "label": "茶几",
+                "x": 52,
+                "y": 74
+              },
+              {
+                "id": "sofa",
+                "label": "沙发",
+                "x": 40,
+                "y": 52
+              }
+            ],
             "elements": [
               {
                 "id": "btnBackDm",
@@ -227,7 +257,22 @@
           {
             "id": "lounge",
             "title": "合租客厅",
-            "layout": "lounge",
+            "layout": "scene",
+            "backdrop": "/art/night-lounge.webp",
+            "regions": [
+              {
+                "id": "table",
+                "label": "茶几",
+                "x": 52,
+                "y": 74
+              },
+              {
+                "id": "sofa",
+                "label": "沙发",
+                "x": 40,
+                "y": 52
+              }
+            ],
             "elements": [
               {
                 "id": "btnBackDm",
@@ -314,7 +359,22 @@
           {
             "id": "lounge",
             "title": "合租客厅",
-            "layout": "lounge",
+            "layout": "scene",
+            "backdrop": "/art/night-lounge.webp",
+            "regions": [
+              {
+                "id": "table",
+                "label": "茶几",
+                "x": 52,
+                "y": 74
+              },
+              {
+                "id": "sofa",
+                "label": "沙发",
+                "x": 40,
+                "y": 52
+              }
+            ],
             "elements": [
               {
                 "id": "btnBackDm",
@@ -375,7 +435,9 @@
             "title": "下播后的口味",
             "text": "林晚刚下播，这时只惦记咸口。她最爱海苔饭团——糯米裹海苔，中间梅子或鲑鱼，咸香正好，也适合当室友放在茶几上的那一份夜宵。",
             "condition": {
-              "contains": "夜宵",
+              "keywords": [
+                "夜宵"
+              ],
               "flag": "snackPlaced"
             }
           }

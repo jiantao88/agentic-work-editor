@@ -4,15 +4,44 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
   applyPatch,
+  outsideSelection,
+  upgradePatch,
+  upgradeWork,
   validate,
   type Patch,
   type Revision,
   type Session,
+  type Work,
 } from "./domain";
+import type { Attempt } from "./model";
 import { initial, examples } from "./example";
 import recordedWork from "../data/recorded-work.json";
 
 export class Conflict extends Error {}
+export type ProposalStatus =
+  | "generating"
+  | "pending"
+  | "failed"
+  | "accepted"
+  | "rejected"
+  | "superseded";
+export type ProposalView = {
+  id: string;
+  workId: string;
+  base: string;
+  baseNumber: number;
+  baseWork: Work;
+  instruction: string;
+  selection: string;
+  status: ProposalStatus;
+  patch?: Patch;
+  result?: Work;
+  outside: string[];
+  attempts: Attempt[];
+  error?: string;
+  appliedNumber?: number;
+};
+
 export function openStore(path: string) {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -25,6 +54,26 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, base TEXT NOT NULL, patch TEXT NOT NULL, status TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, sequence INTEGER NOT NULL, content TEXT NOT NULL);
   `);
+  const columns = new Set(
+    db
+      .prepare("PRAGMA table_info(proposals)")
+      .all()
+      .map((c) => String(c.name)),
+  );
+  for (const [name, type] of [
+    ["instruction", "TEXT NOT NULL DEFAULT ''"],
+    ["selection", "TEXT NOT NULL DEFAULT ''"],
+    ["attempts", "TEXT NOT NULL DEFAULT '[]'"],
+    ["error", "TEXT"],
+    ["revision", "TEXT"],
+    ["created", "INTEGER NOT NULL DEFAULT 0"],
+  ])
+    if (!columns.has(name))
+      db.exec(`ALTER TABLE proposals ADD COLUMN ${name} ${type}`);
+  db.prepare(
+    "UPDATE proposals SET status='failed', error=? WHERE status='generating'",
+  ).run("服务重启，这次生成被中断了");
+
   function transaction<T>(fn: () => T): T {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -61,7 +110,7 @@ export function openStore(path: string) {
       workId: String(row.workId),
       number: Number(row.number),
       label: String(row.label),
-      work: JSON.parse(String(row.content)),
+      work: upgradeWork(JSON.parse(String(row.content))),
     };
   }
   function list() {
@@ -77,15 +126,21 @@ export function openStore(path: string) {
       title: string;
     }[];
   }
+  function latest(workId: string) {
+    const row = db
+      .prepare(
+        "SELECT id FROM revisions WHERE workId=? ORDER BY number DESC LIMIT 1",
+      )
+      .get(workId);
+    if (!row) throw new Error("作品不存在");
+    return revision(String(row.id));
+  }
   function create(title: string) {
     return insert(randomUUID(), 1, "初始私信", initial(title));
   }
   function save(baseId: string, patch: Patch) {
     const base = revision(baseId);
-    const latest = db
-      .prepare("SELECT MAX(number) AS n FROM revisions WHERE workId=?")
-      .get(base.workId);
-    if (latest?.n !== base.number)
+    if (latest(base.workId).id !== base.id)
       throw new Conflict(
         "这条修改生成之后作品又更新过，已拒绝应用。请按最新版本重新生成。",
       );
@@ -96,31 +151,102 @@ export function openStore(path: string) {
       applyPatch(base.work, patch),
     );
   }
-  function proposal(base: string, patch: Patch) {
-    const result = applyPatch(revision(base).work, patch);
+
+  function view(row: Record<string, unknown>): ProposalView {
+    const base = revision(String(row.base));
+    const raw = String(row.patch);
+    const patch = raw ? (upgradePatch(JSON.parse(raw)) as Patch) : undefined;
+    let result: Work | undefined;
+    try {
+      result = patch && applyPatch(base.work, patch);
+    } catch {}
+    const applied = row.revision
+      ? db.prepare("SELECT number FROM revisions WHERE id=?").get(String(row.revision))
+      : undefined;
+    const selection = String(row.selection);
+    return {
+      id: String(row.id),
+      workId: base.workId,
+      base: base.id,
+      baseNumber: base.number,
+      baseWork: base.work,
+      instruction: String(row.instruction),
+      selection,
+      status: String(row.status) as ProposalStatus,
+      patch,
+      result,
+      outside: patch ? outsideSelection(base.work, selection, patch) : [],
+      attempts: JSON.parse(String(row.attempts)),
+      error: row.error ? String(row.error) : undefined,
+      appliedNumber: applied ? Number(applied.number) : undefined,
+    };
+  }
+  function proposalRow(id: string) {
+    const row = db.prepare("SELECT * FROM proposals WHERE id=?").get(id);
+    if (!row) throw new Error("修改不存在");
+    return row;
+  }
+  function getProposal(id: string) {
+    return view(proposalRow(id));
+  }
+  function proposals(workId: string) {
+    return db
+      .prepare(
+        "SELECT p.* FROM proposals p JOIN revisions r ON r.id=p.base WHERE r.workId=? ORDER BY p.created, p.rowid",
+      )
+      .all(workId)
+      .map(view);
+  }
+  function startProposal(base: string, instruction: string, selection: string) {
+    revision(base);
     const id = randomUUID();
-    db.prepare("INSERT INTO proposals VALUES(?,?,?,'pending')").run(
-      id,
-      base,
-      JSON.stringify(patch),
-    );
-    return { id, base, patch, result };
+    db.prepare(
+      "INSERT INTO proposals(id,base,patch,status,instruction,selection,created) VALUES(?,?,'','generating',?,?,?)",
+    ).run(id, base, instruction, selection, Date.now());
+    return id;
+  }
+  function finishProposal(id: string, patch: Patch, attempts: Attempt[] = []) {
+    const row = proposalRow(id);
+    applyPatch(revision(String(row.base)).work, patch);
+    db.prepare(
+      "UPDATE proposals SET patch=?, attempts=?, status='pending' WHERE id=?",
+    ).run(JSON.stringify(patch), JSON.stringify(attempts), id);
+    return getProposal(id);
+  }
+  function failProposal(id: string, error: string, attempts: Attempt[] = []) {
+    db.prepare(
+      "UPDATE proposals SET error=?, attempts=?, status='failed' WHERE id=?",
+    ).run(error, JSON.stringify(attempts), id);
+    return getProposal(id);
+  }
+  function proposal(base: string, patch: Patch, selection = "") {
+    applyPatch(revision(base).work, patch);
+    return finishProposal(startProposal(base, patch.summary, selection), patch);
+  }
+  function supersede(id: string) {
+    db.prepare(
+      "UPDATE proposals SET status='superseded' WHERE id=? AND status IN ('pending','failed','rejected')",
+    ).run(id);
   }
   function decide(id: string, accept: boolean) {
     return transaction(() => {
-      const row = db.prepare("SELECT * FROM proposals WHERE id=?").get(id);
-      if (!row || row.status !== "pending")
-        throw new Conflict("这条修改已经处理过了");
+      const row = proposalRow(id);
+      const open = accept
+        ? row.status === "pending"
+        : row.status === "pending" || row.status === "failed";
+      if (!open) throw new Conflict("这条修改已经处理过了");
       const next = accept
-        ? save(String(row.base), JSON.parse(String(row.patch)))
+        ? save(String(row.base), upgradePatch(JSON.parse(String(row.patch))))
         : null;
-      db.prepare("UPDATE proposals SET status=? WHERE id=?").run(
+      db.prepare("UPDATE proposals SET status=?, revision=? WHERE id=?").run(
         accept ? "accepted" : "rejected",
+        next?.id ?? null,
         id,
       );
       return next;
     });
   }
+
   function start(revisionId: string) {
     const { work } = revision(revisionId);
     const session: Session = {
@@ -179,8 +305,15 @@ export function openStore(path: string) {
   return {
     list,
     revision,
+    latest,
     create,
     proposal,
+    proposals,
+    getProposal,
+    startProposal,
+    finishProposal,
+    failProposal,
+    supersede,
     decide,
     edit: (id: string, patch: Patch) => transaction(() => save(id, patch)),
     start,

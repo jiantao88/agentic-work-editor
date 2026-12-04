@@ -18,13 +18,24 @@ const element = z.discriminatedUnion("kind", [
     kind: z.literal("hotspot"),
     label,
     actionId: id,
-    region: z.enum(["table", "sofa"]),
+    region: id,
   }),
 ]);
+const region = z.object({
+  id,
+  label,
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+});
 const page = z.object({
   id,
   title: label,
-  layout: z.enum(["chat", "lounge"]),
+  layout: z.enum(["chat", "scene"]),
+  backdrop: z
+    .string()
+    .regex(/^\/art\/[a-z0-9-]+\.(webp|png|jpe?g)$/)
+    .optional(),
+  regions: z.array(region).max(12).optional(),
   elements: z.array(element),
 });
 const effect = z.discriminatedUnion("kind", [
@@ -37,7 +48,11 @@ const entry = z.object({
   id,
   title: label,
   text: body,
-  condition: z.object({ contains: label, flag: id.optional() }),
+  condition: z.object({
+    keywords: z.array(label).min(1).max(12),
+    depth: z.number().int().min(1).max(10).optional(),
+    flag: id.optional(),
+  }),
 });
 const character = z.object({ name: label, persona: body });
 const workSchema = z.object({
@@ -61,6 +76,7 @@ export const patchSchema = z.object({
   operations: z.array(operation).min(1).max(30),
 });
 export type Work = z.infer<typeof workSchema>;
+export type Page = z.infer<typeof page>;
 export type Element = z.infer<typeof element>;
 export type Operation = z.infer<typeof operation>;
 export type Patch = z.infer<typeof patchSchema>;
@@ -89,27 +105,84 @@ export type Session = {
   sequence: number;
 };
 
-function unique(list: { id: string }[]) {
-  if (new Set(list.map((item) => item.id)).size !== list.length)
-    throw new Error("标识符重复");
+export const HISTORY_LIMIT = 20;
+
+type Loose = any;
+const legacyRegions = [
+  { id: "table", label: "茶几", x: 52, y: 74 },
+  { id: "sofa", label: "沙发", x: 40, y: 52 },
+];
+function upgradePage(raw: Loose) {
+  if (raw?.layout !== "lounge") return raw;
+  return {
+    ...raw,
+    layout: "scene",
+    backdrop: raw.backdrop ?? "/art/night-lounge.webp",
+    regions: raw.regions ?? legacyRegions,
+  };
+}
+function upgradeEntry(raw: Loose) {
+  const condition = raw?.condition;
+  if (typeof condition?.contains !== "string" || condition.keywords) return raw;
+  const { contains, ...rest } = condition;
+  return { ...raw, condition: { ...rest, keywords: [contains] } };
+}
+export function upgradeWork<T>(raw: T): T {
+  const work = raw as Loose;
+  if (!work || typeof work !== "object") return raw;
+  return {
+    ...work,
+    pages: Array.isArray(work.pages) ? work.pages.map(upgradePage) : work.pages,
+    lore: Array.isArray(work.lore) ? work.lore.map(upgradeEntry) : work.lore,
+  } as T;
+}
+export function upgradePatch<T>(raw: T): T {
+  const patch = raw as Loose;
+  if (!Array.isArray(patch?.operations)) return raw;
+  return {
+    ...patch,
+    operations: patch.operations.map((op: Loose) =>
+      op?.op === "putPage"
+        ? { ...op, page: upgradePage(op.page) }
+        : op?.op === "putLore"
+          ? { ...op, entry: upgradeEntry(op.entry) }
+          : op,
+    ),
+  } as T;
+}
+
+function unique(list: { id: string }[], what: string) {
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (seen.has(item.id)) throw new Error(what + "标识符重复：" + item.id);
+    seen.add(item.id);
+  }
 }
 export function validate(value: unknown): Work {
-  const work = workSchema.parse(value);
-  for (const list of [work.pages, work.actions, work.lore]) unique(list);
+  const work = workSchema.parse(upgradeWork(value));
+  unique(work.pages, "页面");
+  unique(work.actions, "动作");
+  unique(work.lore, "世界书");
   if (!work.pages.some((p) => p.id === work.startPageId && p.layout === "chat"))
     throw new Error("开场必须指向私信页");
   for (const p of work.pages) {
-    unique(p.elements);
+    unique(p.elements, "元素");
+    const regions = p.regions ?? [];
+    unique(regions, "区域");
+    if (p.layout === "scene" && !p.backdrop)
+      throw new Error("场景「" + p.title + "」缺少背景图");
     for (const e of p.elements) {
       if (!work.actions.some((a) => a.id === e.actionId))
         throw new Error("找不到动作 " + e.actionId);
-      if (e.kind === "hotspot" && p.layout !== "lounge")
-        throw new Error("热区需要场景布局");
+      if (e.kind !== "hotspot") continue;
+      if (p.layout !== "scene") throw new Error("热区需要场景布局");
+      if (!regions.some((r) => r.id === e.region))
+        throw new Error("场景「" + p.title + "」没有区域 " + e.region);
     }
-    const regions = p.elements.flatMap((e) =>
+    const used = p.elements.flatMap((e) =>
       e.kind === "hotspot" ? [e.region] : [],
     );
-    if (new Set(regions).size !== regions.length)
+    if (new Set(used).size !== used.length)
       throw new Error("同一场景区域只能绑定一个热区");
   }
   for (const a of work.actions)
@@ -135,7 +208,7 @@ function put<T extends { id: string }>(items: T[], item: T) {
 }
 export function applyPatch(source: Work, proposal: Patch) {
   const next = structuredClone(source);
-  for (const edit of patchSchema.parse(proposal).operations) {
+  for (const edit of patchSchema.parse(upgradePatch(proposal)).operations) {
     switch (edit.op) {
       case "putPage":
         put(next.pages, edit.page);
@@ -159,6 +232,42 @@ export function applyPatch(source: Work, proposal: Patch) {
   }
   return validate(next);
 }
+
+export function outsideSelection(work: Work, selection: string, patch: Patch) {
+  const selectedPage = work.pages.find((p) => selection === "page:" + p.id);
+  const outside = new Set<string>();
+  for (const op of patch.operations) {
+    switch (op.op) {
+      case "putPage":
+      case "putElement": {
+        const target = work.pages.find(
+          (p) => p.id === (op.op === "putPage" ? op.page.id : op.pageId),
+        );
+        if (target && target !== selectedPage)
+          outside.add("页面「" + target.title + "」");
+        break;
+      }
+      case "putAction": {
+        const target = work.actions.find((a) => a.id === op.action.id);
+        const owned = selectedPage?.elements.some(
+          (e) => e.actionId === op.action.id,
+        );
+        if (target && !owned) outside.add("动作「" + target.label + "」");
+        break;
+      }
+      case "putLore": {
+        const target = work.lore.find((l) => l.id === op.entry.id);
+        if (target && selection !== "lore:" + target.id)
+          outside.add("世界书「" + target.title + "」");
+        break;
+      }
+      case "putCharacter":
+        if (selection !== "character") outside.add("角色与开场");
+    }
+  }
+  return [...outside];
+}
+
 export function applyElement(
   work: Work,
   current: Session,
@@ -177,36 +286,62 @@ export function applyElement(
   }
   return next;
 }
+
 export function buildContext(work: Work, session: Session, input: string) {
+  const said = [
+    ...session.messages.filter((m) => m.role === "user").map((m) => m.content),
+    input,
+  ];
   const matches = work.lore.map((entry) => {
-    const keyword = input.includes(entry.condition.contains);
+    const depth = entry.condition.depth ?? 1;
+    const scanned = said.slice(-depth);
+    const keyword =
+      entry.condition.keywords.find((k) => scanned.some((t) => t.includes(k))) ??
+      null;
     const state =
       !entry.condition.flag || session.flags[entry.condition.flag] === true;
     return {
       id: entry.id,
       title: entry.title,
-      hit: keyword && state,
+      hit: keyword !== null && state,
       keyword,
+      depth,
       state,
     };
   });
   const lore = work.lore.filter((_, i) => matches[i].hit).map((e) => e.text);
+  const history = session.messages.slice(-HISTORY_LIMIT);
+  const name = work.character.name;
   const messages = [
     {
       role: "system",
       content: [
         work.character.persona,
         "用角色的口吻以简短中文私信回复。",
+        "对话里的“场景事件”是玩家在场景里做的动作，不是" + name + "做的。",
         "当前状态 " + JSON.stringify(session.flags),
         ...lore,
       ].join("\n"),
     },
-    ...session.messages.map((m) =>
+    ...history.map((m) =>
       m.role === "event"
-        ? { role: "system", content: "场景事件：" + m.content }
+        ? {
+            role: "system",
+            content:
+              "场景事件：玩家（不是" +
+              name +
+              "）刚刚做了一件事。界面上给玩家看的原文是：“" +
+              m.content +
+              "”",
+          }
         : m,
     ),
     { role: "user", content: input },
   ];
-  return { matches, messages, flags: { ...session.flags } };
+  return {
+    matches,
+    messages,
+    flags: { ...session.flags },
+    omitted: session.messages.length - history.length,
+  };
 }

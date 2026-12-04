@@ -1,19 +1,20 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Element, Revision, Session, Work } from "../lib/domain";
+import type { Element, Page, Revision, Session, Work } from "../lib/domain";
 import { flagAction, missReason } from "./describe";
+import { BACKDROP_POSITION, placeSpot, type Box } from "./scene";
 import Icon from "./icons";
 
-function linkTo(work: Work, elements: Element[], layout: "chat" | "lounge") {
-  return elements.find((e) =>
-    work.actions
+function linkTo(work: Work, elements: Element[], layout: Page["layout"]) {
+  for (const e of elements) {
+    if (e.kind !== "button") continue;
+    const target = work.actions
       .find((a) => a.id === e.actionId)
-      ?.effects.some(
-        (fx) =>
-          fx.kind === "navigate" &&
-          work.pages.some((p) => p.id === fx.pageId && p.layout === layout),
-      ),
-  );
+      ?.effects.flatMap((fx) => (fx.kind === "navigate" ? [fx.pageId] : []))
+      .map((id) => work.pages.find((p) => p.id === id))
+      .find((p) => p?.layout === layout);
+    if (target) return { element: e, page: target };
+  }
 }
 
 export default function Player({
@@ -37,10 +38,13 @@ export default function Player({
   useEffect(() => {
     if (end.current) end.current.scrollTop = end.current.scrollHeight;
   }, [session.sequence, page.id, busy]);
-  const roomLink =
-    page.layout === "chat" ? linkTo(work, page.elements, "lounge") : undefined;
+  const room =
+    page.layout === "chat" ? linkTo(work, page.elements, "scene") : undefined;
+  const roomLink = room?.element;
   const backLink =
-    page.layout === "lounge" ? linkTo(work, page.elements, "chat") : undefined;
+    page.layout === "scene"
+      ? linkTo(work, page.elements, "chat")?.element
+      : undefined;
   const buttons = page.elements.filter(
     (e) => e.kind === "button" && e !== roomLink && e !== backLink,
   );
@@ -76,6 +80,7 @@ export default function Player({
               className="door"
               disabled={busy}
               onClick={() => perform(roomLink)}
+              style={{ backgroundImage: "url(" + room.page.backdrop + ")" }}
             >
               <span>
                 {roomLink.label}
@@ -127,21 +132,7 @@ export default function Player({
             )}
             <strong>{page.title}</strong>
           </header>
-          <div className="scene" role="img" aria-label="客厅，窗前有沙发和茶几">
-            {page.elements
-              .filter((e) => e.kind === "hotspot")
-              .map((e) => (
-                <button
-                  key={e.id}
-                  className={"spot " + (e.kind === "hotspot" ? e.region : "")}
-                  disabled={busy}
-                  onClick={() => perform(e)}
-                >
-                  <i aria-hidden="true" />
-                  {e.label}
-                </button>
-              ))}
-          </div>
+          <Scene page={page} busy={busy} perform={perform} />
           <div className="sheet">
             {last?.role === "event" ? (
               <p role="status" key={session.sequence}>
@@ -162,6 +153,92 @@ export default function Player({
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function useBackdrop(src: string | undefined) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [frameBox, setFrameBox] = useState<Box>();
+  const [image, setImage] = useState<{ src: string; box?: Box }>();
+  useEffect(() => {
+    const node = frame.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setFrameBox({
+        width: entry.contentRect.width,
+        height: entry.contentRect.height,
+      }),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!src) return;
+    let live = true;
+    const img = new Image();
+    const done = (box?: Box) => live && setImage({ src, box });
+    img.onload = () => done({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => done();
+    img.src = src;
+    return () => {
+      live = false;
+    };
+  }, [src]);
+  const ready = frameBox && image && image.src === src;
+  return {
+    frame,
+    frameBox: ready ? frameBox : undefined,
+    imageBox: ready ? (image.box ?? frameBox) : undefined,
+  };
+}
+
+function Scene({
+  page,
+  busy,
+  perform,
+}: {
+  page: Page;
+  busy: boolean;
+  perform: (e: Element) => void;
+}) {
+  const regions = page.regions ?? [];
+  const { frame, frameBox, imageBox } = useBackdrop(page.backdrop);
+  return (
+    <div
+      ref={frame}
+      className="scene"
+      role="img"
+      aria-label={
+        page.title + (regions.length ? "，有" + regions.map((r) => r.label).join("、") : "")
+      }
+      style={{
+        backgroundImage: "url(" + page.backdrop + ")",
+        backgroundPosition:
+          BACKDROP_POSITION.x * 100 + "% " + BACKDROP_POSITION.y * 100 + "%",
+      }}
+    >
+      {frameBox &&
+        imageBox &&
+        page.elements.map((e) => {
+          const region =
+            e.kind === "hotspot" && regions.find((r) => r.id === e.region);
+          if (!region) return null;
+          const spot = placeSpot(region, frameBox, imageBox);
+          return (
+            <button
+              key={e.id}
+              className={spot.end ? "spot end" : "spot"}
+              style={{ left: spot.left, top: spot.top }}
+              title={spot.clipped ? region.label + "在画面外，已移到边缘" : undefined}
+              disabled={busy}
+              onClick={() => perform(e)}
+            >
+              <i aria-hidden="true" />
+              {e.label}
+            </button>
+          );
+        })}
     </div>
   );
 }
@@ -188,6 +265,7 @@ export function Trace({ rev, session }: { rev: Revision; session: Session }) {
           .filter(([, on]) => on)
           .map(([key]) => flagAction(work, key) ?? key);
         const history = turn.context.messages.length - 2;
+        const omitted = turn.context.omitted ?? 0;
         return (
           <details key={i} open={n === 0}>
             <summary>
@@ -224,7 +302,10 @@ export function Trace({ rev, session }: { rev: Revision; session: Session }) {
                   : "还没有做过任何动作"}
               </dd>
               <dt>对话记录</dt>
-              <dd>带上了之前的 {history} 条消息和场景事件</dd>
+              <dd>
+                带上了最近 {history} 条消息和场景事件
+                {omitted > 0 && `，更早的 ${omitted} 条没有发给模型`}
+              </dd>
               <dt>模型</dt>
               <dd>{turn.model}</dd>
             </dl>
