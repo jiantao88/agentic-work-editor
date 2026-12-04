@@ -1,3 +1,4 @@
+import { historyStore } from "./history";
 import { knowledgeStore } from "./knowledge";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -55,6 +56,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, base TEXT NOT NULL, patch TEXT NOT NULL, status TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, sequence INTEGER NOT NULL, content TEXT NOT NULL);
   `);
+  const history = historyStore(db);
   const knowledge = knowledgeStore(db);
   const columns = new Set(
     db
@@ -264,10 +266,11 @@ export function openStore(path: string) {
       turns: [],
       sequence: 0,
     };
-    db.prepare("INSERT INTO sessions VALUES(?,0,?)").run(
-      session.id,
-      JSON.stringify(session),
-    );
+    transaction(()=>{
+      history.append(session);
+      db.prepare("INSERT INTO sessions VALUES(?,0,?)").run(session.id, JSON.stringify({...session,messages:[],turns:[]}));
+      db.prepare("INSERT INTO maintenance(session) VALUES(?)").run(session.id);
+    });
     return session;
   }
   function session(id: string, sequence: number): Session {
@@ -275,20 +278,33 @@ export function openStore(path: string) {
     if (!row) throw new Error("试玩会话不存在");
     if (row.sequence !== sequence)
       throw new Conflict("这局试玩已在别处继续，请从头再玩");
-    return JSON.parse(String(row.content));
+    return {...JSON.parse(String(row.content)),messages:history.read(id),turns:history.traces(id)};
   }
   function persist(next: Session) {
-    const previous = next.sequence;
-    const updated = { ...next, sequence: previous + 1 };
-    const changed = db
-      .prepare(
-        "UPDATE sessions SET sequence=?,content=? WHERE id=? AND sequence=?",
-      )
-      .run(updated.sequence, JSON.stringify(updated), next.id, previous);
-    if (!changed.changes) throw new Conflict("这局试玩已在别处继续，请从头再玩");
-    return updated;
+    return transaction(()=>{
+      const previous=next.sequence;
+      const updated={...next,sequence:previous+1};
+      const changed=db.prepare("UPDATE sessions SET sequence=?,content=? WHERE id=? AND sequence=?").run(updated.sequence,JSON.stringify({...updated,messages:[],turns:[]}),next.id,previous);
+      if(!changed.changes)throw new Conflict("这局试玩已在别处继续，请从头再玩");
+      history.append(updated);
+      const count=Number(db.prepare("SELECT count(*) n FROM diagnostics WHERE session=?").get(next.id)?.n);
+      history.trace(updated,count);
+      return updated;
+    });
   }
-  transaction(() => {
+  transaction(()=>{
+    for(const row of db.prepare("SELECT * FROM sessions WHERE json_array_length(content,'$.messages')>0").all()){
+      const old:Session=JSON.parse(String(row.content));
+      old.characterId ??= revision(old.revisionId).work.characters[0].id;
+      history.append(old);
+      let index=0;
+      for(const turn of old.turns){
+        index=old.messages.findIndex((m,i)=>i>=index && m.role==="user" && m.content===turn.input)+1;
+        history.trace({...old,turns:[turn],messages:old.messages.slice(0,index+1)},0);
+      }
+      db.prepare("UPDATE sessions SET content=? WHERE id=?").run(JSON.stringify({...old,messages:[],turns:[]}),old.id);
+      db.prepare("INSERT OR IGNORE INTO maintenance(session) VALUES(?)").run(old.id);
+    }
     if (list().length) return;
     let demo = insert(
       randomUUID(),
@@ -309,7 +325,7 @@ export function openStore(path: string) {
     }
   });
   return {
-    knowledge,
+    history,knowledge,
     saveSource: (baseId: string, sourceId: string | undefined, title: string, text: string, visibleTo?: string[]) => transaction(() => {
       const base = revision(baseId);
       if (latest(base.workId).id !== baseId) throw new Conflict("作品版本已更新");

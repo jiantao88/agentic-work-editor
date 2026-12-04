@@ -2,7 +2,8 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { after } from "next/server";
 import { z } from "zod";
-import { applyElement, buildContext, patchSchema } from "../../../lib/domain";
+import { converse } from "../../../lib/conversation";
+import { applyElement, patchSchema } from "../../../lib/domain";
 import {
   modelStatus,
   complete,
@@ -117,20 +118,9 @@ async function execute(cmd: z.infer<typeof command>) {
         !work.pages.some((p) => p.id === session.pageId && p.layout === "chat")
       )
         throw new Error("请回到私信再发送消息");
-      const context = buildContext(work, session, cmd.input);
-      const reply = await complete(context.messages);
-      session.messages.push(
-        { role: "user", content: cmd.input },
-        { role: "assistant", content: reply.content },
-      );
-      session.turns.push({
-        input: cmd.input,
-        model: reply.model,
-        sdkPrompt: reply.sdkPrompt,
-        context,
-        reply: reply.content,
-      });
-      return db.persist(session);
+      const next=await converse(db,work,session,cmd.input);
+      after(()=>db.history.maintain(next.id));
+      return next;
     }
   }
 }

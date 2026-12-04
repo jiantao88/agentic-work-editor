@@ -92,7 +92,7 @@ export type Revision = {
   label: string;
   work: Work;
 };
-export type Message = { role: "user" | "assistant" | "event"; content: string };
+export type Message = { id?:number; role: "user" | "assistant" | "event"; content: string };
 export type Context = ReturnType<typeof buildContext>;
 export type Session = {
   id: string;
@@ -310,7 +310,9 @@ export function applyElement(
   return next;
 }
 
-export function buildContext(work: Work, session: Session, input: string) {
+export type Evidence = {id:string;text:string;title:string;kind:string;method:string;rank:number};
+export type ContextExtras = { hits?:Evidence[]; summary?:string; memories?:Evidence[]; excluded?:number; budget?:number; instruction?:string; timings?:Record<string,number> };
+export function buildContext(work: Work, session: Session, input: string, extras:ContextExtras={}) {
   const said = [
     ...session.messages.filter((m) => m.role === "user").map((m) => m.content),
     input,
@@ -334,39 +336,37 @@ export function buildContext(work: Work, session: Session, input: string) {
       state,
     };
   });
-  const lore = visibleLore.filter((_, i) => matches[i].hit).map((e) => e.text);
-  const history = session.messages.slice(-HISTORY_LIMIT);
-  const name = role.name;
-  const messages = [
-    {
-      role: "system",
-      content: [
-        role.persona,
-        "用角色的口吻以简短中文私信回复。",
-        "对话里的“场景事件”是玩家在场景里做的动作，不是" + name + "做的。",
-        "当前状态 " + JSON.stringify(session.flags),
-        ...lore,
-      ].join("\n"),
-    },
-    ...history.map((m) =>
-      m.role === "event"
-        ? {
-            role: "system",
-            content:
-              "场景事件：玩家（不是" +
-              name +
-              "）刚刚做了一件事。界面上给玩家看的原文是：“" +
-              m.content +
-              "”",
-          }
-        : m,
-    ),
-    { role: "user", content: input },
-  ];
-  return {
-    matches,
-    messages,
-    flags: { ...session.flags },
-    omitted: session.messages.length - history.length,
-  };
+  const budget=extras.budget ?? 12000;
+  const name=role.name;
+  const system=[role.persona,"用角色的口吻以简短中文私信回复。","对话里的“场景事件”是玩家在场景里做的动作，不是"+name+"做的。","当前状态 "+JSON.stringify(session.flags),extras.instruction].filter(Boolean).join("\n");
+  const usage:Record<string,number>={"必保":system.length+input.length,"规则":0,"最近对话":0,"摘要":0,"记忆":0,"旧对话":0,"资料":0};
+  let remaining=budget-usage["必保"];
+  if(remaining<0)throw new Error("本轮输入与角色设定超过上下文预算，请缩短输入");
+  const included:Evidence[]=[],dropped:Evidence[]=[];
+  const parts=[system];
+  function add(item:Evidence,section:string,cap:number){
+    const text="\n"+item.text;
+    if(text.length>remaining || usage[section]+text.length>cap){dropped.push(item);return false}
+    remaining-=text.length;usage[section]+=text.length;parts.push(text);included.push(item);return true;
+  }
+  visibleLore.forEach((r,i)=>{if(matches[i].hit)add({id:r.id,title:r.title,text:r.text,kind:"规则",method:"条件",rank:i+1},"规则",1500)});
+  const recent:{role:string;content:string}[]=[];
+  function takeRecent(m:Message){
+    const msg=m.role==="event"?{role:"system",content:"场景事件：玩家（不是"+name+"）刚刚做了一件事。界面上给玩家看的原文是：“"+m.content+"”"}:{role:m.role,content:m.content};
+    if(msg.content.length>remaining)return false;
+    recent.unshift(msg);remaining-=msg.content.length;usage["最近对话"]+=msg.content.length;return true;
+  }
+  const history=session.messages.slice(-HISTORY_LIMIT).reverse();
+  let count=0;
+  while(count<Math.min(6,history.length) && takeRecent(history[count]))count++;
+  if(extras.summary)add({id:"summary",title:"剧情进展",text:"早前剧情："+extras.summary.slice(0,790),kind:"摘要",method:"滚动摘要",rank:1},"摘要",800);
+  while(count<history.length && takeRecent(history[count]))count++;
+  for(const m of extras.memories??[])add(m,"记忆",1000);
+  let retrieved=0;
+  for(const h of extras.hits??[]){
+    const item={...h,text:"["+h.kind+" · "+h.title+"] "+h.text};
+    if(add(item,h.kind,usage[h.kind]+3000-retrieved))retrieved+=item.text.length+1;
+  }
+  return {matches,messages:[{role:"system",content:parts.join("")},...recent,{role:"user",content:input}],flags:{...session.flags},
+    omitted:session.messages.length-count, ledger:{budget,usage,included,dropped,excluded:extras.excluded??0,timings:extras.timings??{}}};
 }
