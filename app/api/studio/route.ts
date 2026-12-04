@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { after } from "next/server";
 import { z } from "zod";
-import { converse } from "../../../lib/conversation";
+import { converse, isRecalling } from "../../../lib/conversation";
 import { applyElement, patchSchema } from "../../../lib/domain";
 import {
   modelStatus,
@@ -38,6 +38,7 @@ const command = z.discriminatedUnion("type", [
     ...sessionArgs,
     elementId: z.string(),
   }),
+  z.object({type:z.literal("playStatus"),...sessionArgs}),
   z.object({ type: z.literal("chat"), ...sessionArgs, input }),
 ]);
 function backdrops() {
@@ -108,6 +109,7 @@ async function execute(cmd: z.infer<typeof command>) {
       db.supersede(old.id);
       return propose(db.latest(old.workId).id, old.selection, old.instruction);
     }
+    case "playStatus": db.session(cmd.id,cmd.sequence); return {recalling:isRecalling(cmd.id)};
     case "action":
     case "chat": {
       const session = db.session(cmd.id, cmd.sequence);

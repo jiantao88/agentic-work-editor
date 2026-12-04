@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Element, Page, Revision, Session, Work } from "../lib/domain";
 import { flagAction, missReason } from "./describe";
 import { BACKDROP_POSITION, placeSpot, type Box } from "./scene";
+import { post } from "./request";
 import Icon from "./icons";
 
 function linkTo(work: Work, elements: Element[], layout: Page["layout"]) {
@@ -30,6 +31,13 @@ export default function Player({
   perform: (e: Element) => void;
   chat: (input: string) => Promise<boolean>;
 }) {
+  const [recalling,setRecalling]=useState(false);
+  useEffect(()=>{
+    if(!busy){setRecalling(false);return}
+    let active=true;
+    const timer=setInterval(()=>post<{recalling:boolean}>({type:"playStatus",id:session.id,sequence:session.sequence}).then(r=>active && setRecalling(r.recalling)).catch(()=>{}),1500);
+    return ()=>{active=false;clearInterval(timer)};
+  },[busy,session.id,session.sequence]);
   const [input, setInput] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const { work } = rev;
@@ -70,9 +78,7 @@ export default function Player({
             ))}
             {busy && (
               <p className="msg assistant typing" aria-label="对方正在输入">
-                <i />
-                <i />
-                <i />
+                {recalling ? "她在回想…" : <><i /><i /><i /></>}
               </p>
             )}
           </div>

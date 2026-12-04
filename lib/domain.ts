@@ -104,6 +104,7 @@ export type Session = {
   turns: {
     input: string;
     model: string;
+    recall?:{query:string;hits:Evidence[];firstPrompt:string;firstModel:string};
     sdkPrompt?: string;
     context: Context;
     reply: string;
