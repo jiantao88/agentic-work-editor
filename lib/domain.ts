@@ -30,6 +30,7 @@ const region = z.object({
 const page = z.object({
   id,
   title: label,
+  characterId: id.optional(),
   layout: z.enum(["chat", "scene"]),
   backdrop: z
     .string()
@@ -44,10 +45,12 @@ const effect = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("event"), text: body }),
 ]);
 const action = z.object({ id, label, effects: z.array(effect).min(1) });
+export const visibility = z.array(id).min(1).optional(); // absent means shared
 const entry = z.object({
   id,
   title: label,
   text: body,
+  visibleTo: visibility,
   condition: z.object({
     keywords: z.array(label).min(1).max(12),
     depth: z.number().int().min(1).max(10).optional(),
@@ -58,6 +61,7 @@ const character = z.object({ name: label, persona: body });
 const workSchema = z.object({
   title: label,
   character,
+  characters: z.array(character.extend({ id, opening: body })).min(1),
   opening: body,
   startPageId: id,
   pages: z.array(page).min(1),
@@ -69,7 +73,7 @@ export const operation = z.discriminatedUnion("op", [
   z.object({ op: z.literal("putElement"), pageId: id, element }),
   z.object({ op: z.literal("putAction"), action }),
   z.object({ op: z.literal("putLore"), entry }),
-  z.object({ op: z.literal("putCharacter"), character, opening: body }),
+  z.object({ op: z.literal("putCharacter"), characterId: id.optional(), character, opening: body }),
 ]);
 export const patchSchema = z.object({
   summary: label,
@@ -91,6 +95,7 @@ export type Message = { role: "user" | "assistant" | "event"; content: string };
 export type Context = ReturnType<typeof buildContext>;
 export type Session = {
   id: string;
+  characterId?: string;
   revisionId: string;
   pageId: string;
   flags: Record<string, boolean>;
@@ -132,7 +137,8 @@ export function upgradeWork<T>(raw: T): T {
   if (!work || typeof work !== "object") return raw;
   return {
     ...work,
-    pages: Array.isArray(work.pages) ? work.pages.map(upgradePage) : work.pages,
+    characters: work.characters ?? [{ id: "lead", ...work.character, opening: work.opening }],
+    pages: Array.isArray(work.pages) ? work.pages.map((p: Loose) => p?.layout === "chat" ? {characterId: work.characters?.[0]?.id ?? "lead", ...p} : upgradePage(p)) : work.pages,
     lore: Array.isArray(work.lore) ? work.lore.map(upgradeEntry) : work.lore,
   } as T;
 }
@@ -160,6 +166,13 @@ function unique(list: { id: string }[], what: string) {
 }
 export function validate(value: unknown): Work {
   const work = workSchema.parse(upgradeWork(value));
+  unique(work.characters, "角色");
+  const lead = work.characters[0];
+  work.character = { name: lead.name, persona: lead.persona };
+  work.opening = lead.opening;
+  for (const roleId of [...work.pages.flatMap(p => p.characterId ?? []), ...work.lore.flatMap(l => l.visibleTo ?? [])]) {
+    if (!work.characters.some(c => c.id === roleId)) throw new Error("找不到角色 " + roleId);
+  }
   unique(work.pages, "页面");
   unique(work.actions, "动作");
   unique(work.lore, "世界书");
@@ -220,8 +233,11 @@ export function applyPatch(source: Work, proposal: Patch) {
         put(next.lore, edit.entry);
         break;
       case "putCharacter":
-        next.character = edit.character;
-        next.opening = edit.opening;
+        const roleId = edit.characterId ?? next.characters[0].id;
+        if (!next.characters.some(c => c.id === roleId)) {
+          next.pages.push({ id: "dm_" + roleId, title: edit.character.name + "的私信", characterId: roleId, layout: "chat", elements: [] });
+        }
+        put(next.characters, { id: roleId, ...edit.character, opening: edit.opening });
         break;
       case "putElement": {
         const target = next.pages.find((p) => p.id === edit.pageId);
@@ -279,7 +295,12 @@ export function applyElement(
   if (!a) throw new Error("当前页面没有此操作");
   const next = structuredClone(current);
   for (const fx of a.effects) {
-    if (fx.kind === "navigate") next.pageId = fx.pageId;
+    if (fx.kind === "navigate") {
+      const dest = work.pages.find(p => p.id === fx.pageId);
+      if (dest?.characterId && dest.characterId !== (current.characterId ?? work.characters[0].id))
+        throw new Error("请从试玩区切换对话角色");
+      next.pageId = fx.pageId;
+    }
     if (fx.kind === "setFlag") next.flags[fx.key] = fx.value;
     if (fx.kind === "event")
       next.messages.push({ role: "event", content: fx.text });
@@ -292,7 +313,9 @@ export function buildContext(work: Work, session: Session, input: string) {
     ...session.messages.filter((m) => m.role === "user").map((m) => m.content),
     input,
   ];
-  const matches = work.lore.map((entry) => {
+  const role = work.characters.find(c => c.id === session.characterId) ?? work.characters[0];
+  const visibleLore = work.lore.filter(l => !l.visibleTo || l.visibleTo.includes(role.id));
+  const matches = visibleLore.map((entry) => {
     const depth = entry.condition.depth ?? 1;
     const scanned = said.slice(-depth);
     const keyword =
@@ -309,14 +332,14 @@ export function buildContext(work: Work, session: Session, input: string) {
       state,
     };
   });
-  const lore = work.lore.filter((_, i) => matches[i].hit).map((e) => e.text);
+  const lore = visibleLore.filter((_, i) => matches[i].hit).map((e) => e.text);
   const history = session.messages.slice(-HISTORY_LIMIT);
-  const name = work.character.name;
+  const name = role.name;
   const messages = [
     {
       role: "system",
       content: [
-        work.character.persona,
+        role.persona,
         "用角色的口吻以简短中文私信回复。",
         "对话里的“场景事件”是玩家在场景里做的动作，不是" + name + "做的。",
         "当前状态 " + JSON.stringify(session.flags),

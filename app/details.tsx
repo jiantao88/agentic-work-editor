@@ -32,12 +32,15 @@ export default function Details({
 }) {
   const page = work.pages.find((p) => selected === "page:" + p.id);
   const lore = work.lore.find((l) => selected === "lore:" + l.id);
+  const creating = selected === "new-role";
+  const role = work.characters.find(c => selected === "role:" + c.id) ?? work.characters[0];
+  const [visibleTo, setVisibleTo] = useState(lore?.visibleTo);
   const [name, setName] = useState(
-    page?.title ?? lore?.title ?? work.character.name,
+    page?.title ?? lore?.title ?? (creating ? "" : role.name),
   );
   const [backdrop, setBackdrop] = useState(page?.backdrop ?? "");
-  const [persona, setPersona] = useState(work.character.persona);
-  const [opening, setOpening] = useState(work.opening);
+  const [persona, setPersona] = useState(creating ? "" : role.persona);
+  const [opening, setOpening] = useState(creating ? "" : role.opening);
   const [text, setText] = useState(lore?.text ?? "");
   const [keywords, setKeywords] = useState(
     lore?.condition.keywords.join("、") ?? "",
@@ -59,9 +62,9 @@ export default function Details({
       depth: depth > 1 ? depth : undefined,
       flag: flag || undefined,
     };
-    edit = { op: "putLore", entry: { ...lore, title: name, text, condition } };
+    edit = { op: "putLore", entry: { ...lore, visibleTo, title: name, text, condition } };
     changed =
-      name !== lore.title ||
+      JSON.stringify(visibleTo) !== JSON.stringify(lore.visibleTo) || name !== lore.title ||
       text !== lore.text ||
       condition.keywords.join("、") !== lore.condition.keywords.join("、") ||
       depth !== (lore.condition.depth ?? 1) ||
@@ -69,13 +72,14 @@ export default function Details({
   } else {
     edit = {
       op: "putCharacter",
+      characterId: creating ? "role_" + crypto.randomUUID().slice(0,8) : role.id,
       character: { name, persona },
       opening,
     };
     changed =
-      name !== work.character.name ||
-      persona !== work.character.persona ||
-      opening !== work.opening;
+      creating || name !== role.name ||
+      persona !== role.persona ||
+      opening !== role.opening;
   }
   const heading = page
     ? pageKind(page.layout) + "页"
@@ -150,6 +154,13 @@ export default function Details({
         )}
         {lore && (
           <>
+            <label>
+              哪些角色知道
+              <select multiple value={visibleTo ?? ["*"]} onChange={e => {
+                const ids = Array.from(e.target.selectedOptions, o => o.value);
+                setVisibleTo(ids.includes("*") || !ids.length ? undefined : ids);
+              }}><option value="*">全员</option>{work.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            </label>
             <label>
               设定内容
               <textarea

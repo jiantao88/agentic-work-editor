@@ -28,7 +28,7 @@ const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("retry"), id }),
   z.object({ type: z.literal("proposals"), workId: id }),
   z.object({ type: z.literal("decide"), id, accept: z.boolean() }),
-  z.object({ type: z.literal("start"), id }),
+  z.object({ type: z.literal("start"), id, characterId: z.string().optional() }),
   z.object({
     type: z.literal("action"),
     ...sessionArgs,
@@ -80,7 +80,7 @@ async function execute(cmd: z.infer<typeof command>) {
     case "edit":
       return db.edit(cmd.id, cmd.patch);
     case "start":
-      return db.start(cmd.id);
+      return db.start(cmd.id, cmd.characterId);
     case "decide":
       return db.decide(cmd.id, cmd.accept);
     case "proposals":

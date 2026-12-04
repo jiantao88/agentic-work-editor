@@ -247,14 +247,18 @@ export function openStore(path: string) {
     });
   }
 
-  function start(revisionId: string) {
+  function start(revisionId: string, characterId?: string) {
     const { work } = revision(revisionId);
+    const startPage = characterId ? work.pages.find(p => p.layout === "chat" && p.characterId === characterId) : work.pages.find(p => p.id === work.startPageId);
+    const role = work.characters.find(c => c.id === startPage?.characterId);
+    if (!role || !startPage) throw new Error("找不到角色私信页");
     const session: Session = {
+      characterId: role.id,
       id: randomUUID(),
       revisionId,
-      pageId: work.startPageId,
+      pageId: startPage.id,
       flags: {},
-      messages: [{ role: "assistant", content: work.opening }],
+      messages: [{ role: "assistant", content: role.opening }],
       turns: [],
       sequence: 0,
     };

@@ -33,6 +33,7 @@ export default function Player({
   const [input, setInput] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const { work } = rev;
+  const role = work.characters.find(c => c.id === session.characterId) ?? work.characters[0];
   const page = work.pages.find((p) => p.id === session.pageId)!;
   const last = session.messages.at(-1);
   useEffect(() => {
@@ -54,10 +55,10 @@ export default function Player({
         <>
           <header className="app-bar">
             <span className="avatar" aria-hidden="true">
-              {work.character.name.slice(-1)}
+              {role.name.slice(-1)}
             </span>
             <div>
-              <strong>{work.character.name}</strong>
+              <strong>{role.name}</strong>
               <small>{page.title}</small>
             </div>
           </header>
@@ -106,7 +107,7 @@ export default function Player({
           >
             <input
               aria-label="私信内容"
-              placeholder={"发消息给" + work.character.name}
+              placeholder={"发消息给" + role.name}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               maxLength={4000}
@@ -245,12 +246,13 @@ function Scene({
 
 export function Trace({ rev, session }: { rev: Revision; session: Session }) {
   const { work } = rev;
+  const role = work.characters.find(c => c.id === session.characterId) ?? work.characters[0];
   if (!session.turns.length)
     return (
       <section className="trace empty">
         <h2>AI 每轮读到的内容</h2>
         <p>
-          给{work.character.name}发一条私信后，这里会列出她回复时读到的人设、刚发生的动作和世界书，以及哪些世界书没有用上。
+          给{role.name}发一条私信后，这里会列出她回复时读到的人设、刚发生的动作和世界书，以及哪些世界书没有用上。
         </p>
       </section>
     );

@@ -1,7 +1,7 @@
-import type { Work, Patch } from "./domain";
+import { validate, type Work, type Patch } from "./domain";
 
 export function initial(title: string): Work {
-  return {
+  return validate({
     title,
     character: {
       name: "林晚",
@@ -13,7 +13,7 @@ export function initial(title: string): Work {
     pages: [{ id: "dm", title: "室友私信", layout: "chat", elements: [] }],
     actions: [],
     lore: [],
-  };
+  });
 }
 export const examples: Patch[] = [
   {

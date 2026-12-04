@@ -88,7 +88,7 @@ export default function Studio() {
       show(s);
       select((current) => {
         const exists =
-          current === "character" ||
+          current === "character" || r.work.characters.some(c => current === "role:" + c.id) ||
           r.work.pages.some((p) => current === "page:" + p.id) ||
           r.work.lore.some((l) => current === "lore:" + l.id);
         return keepSelection && exists ? current : "page:" + r.work.startPageId;
@@ -338,7 +338,8 @@ export default function Studio() {
             <nav aria-label="作品目录">
               <h3>角色</h3>
               <ul>
-                {item("character", work.character.name, "人设和开场白")}
+                {work.characters.map((c, i) => item(i ? "role:" + c.id : "character", c.name, "人设和开场白"))}
+                {editable && item("new-role", "＋ 添加角色", "新建私信")}
               </ul>
               <h3>页面</h3>
               <ul>
@@ -382,11 +383,12 @@ export default function Studio() {
               <h2>
                 试玩 <span>V{rev.number}</span>
               </h2>
+              {work.characters.length > 1 && <select aria-label="试玩角色" disabled={playing} value={session.characterId} onChange={e => void play(() => post<Session>({type:"start", id:rev.id, characterId:e.target.value}))}>{work.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
               <button
                 className="link"
                 disabled={playing}
                 onClick={() =>
-                  void play(() => post<Session>({ type: "start", id: rev.id }))
+                  void play(() => post<Session>({ type: "start", id: rev.id, characterId: session.characterId }))
                 }
               >
                 <Icon name="restart" />
