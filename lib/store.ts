@@ -1,3 +1,4 @@
+import { memoryStore } from "./memory";
 import { historyStore } from "./history";
 import { knowledgeStore } from "./knowledge";
 import { DatabaseSync } from "node:sqlite";
@@ -56,6 +57,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, base TEXT NOT NULL, patch TEXT NOT NULL, status TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, sequence INTEGER NOT NULL, content TEXT NOT NULL);
   `);
+  const memory = memoryStore(db,transaction);
   const history = historyStore(db);
   const knowledge = knowledgeStore(db);
   const columns = new Set(
@@ -251,7 +253,7 @@ export function openStore(path: string) {
     });
   }
 
-  function start(revisionId: string, characterId?: string) {
+  function start(revisionId: string, characterId?: string, player?:string, fresh=false) {
     const { work } = revision(revisionId);
     const startPage = characterId ? work.pages.find(p => p.layout === "chat" && p.characterId === characterId) : work.pages.find(p => p.id === work.startPageId);
     const role = work.characters.find(c => c.id === startPage?.characterId);
@@ -267,6 +269,7 @@ export function openStore(path: string) {
       sequence: 0,
     };
     transaction(()=>{
+      memory.bind(session.id,player??memory.newPlayer(),revision(revisionId).workId,role.id,fresh);
       history.append(session);
       db.prepare("INSERT INTO sessions VALUES(?,0,?)").run(session.id, JSON.stringify({...session,messages:[],turns:[]}));
       db.prepare("INSERT INTO maintenance(session) VALUES(?)").run(session.id);
@@ -325,7 +328,7 @@ export function openStore(path: string) {
     }
   });
   return {
-    history,knowledge,
+    memory,history,knowledge,
     saveSource: (baseId: string, sourceId: string | undefined, title: string, text: string, visibleTo?: string[]) => transaction(() => {
       const base = revision(baseId);
       if (latest(base.workId).id !== baseId) throw new Conflict("作品版本已更新");

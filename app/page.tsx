@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Operation, Revision, Session } from "../lib/domain";
 import type { ProposalView } from "../lib/store";
 import { post } from "./request";
+import MemoryPanel from "./memory-panel";
 import SourceEditor from "./source-editor";
 import Assistant from "./assistant";
 import Details from "./details";
@@ -27,6 +28,7 @@ export default function Studio() {
   const [applyErrors, setApplyErrors] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fresh,setFresh]=useState(false);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
   const [newTitle, setNewTitle] = useState<string | null>(null);
@@ -377,12 +379,13 @@ export default function Studio() {
               <h2>
                 试玩 <span>V{rev.number}</span>
               </h2>
-              {work.characters.length > 1 && <select aria-label="试玩角色" disabled={playing} value={session.characterId} onChange={e => void play(() => post<Session>({type:"start", id:rev.id, characterId:e.target.value}))}>{work.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+              <label><input type="checkbox" checked={fresh} onChange={e=>setFresh(e.target.checked)}/> 新局独立记忆</label>
+              {work.characters.length > 1 && <select aria-label="试玩角色" disabled={playing} value={session.characterId} onChange={e => void play(() => post<Session>({type:"start", id:rev.id, fresh,characterId:e.target.value}))}>{work.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
               <button
                 className="link"
                 disabled={playing}
                 onClick={() =>
-                  void play(() => post<Session>({ type: "start", id: rev.id, characterId: session.characterId }))
+                  void play(() => post<Session>({ type: "start", id: rev.id, fresh,characterId: session.characterId }))
                 }
               >
                 <Icon name="restart" />
@@ -422,6 +425,7 @@ export default function Studio() {
                 </p>
               )}
             </div>
+            <MemoryPanel key={session.id} session={session}/>
             <Trace rev={rev} session={session} />
           </main>
 

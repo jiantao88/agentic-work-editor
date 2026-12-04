@@ -1,5 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { cookies } from "next/headers";
 import { after } from "next/server";
 import { z } from "zod";
 import { converse, isRecalling } from "../../../lib/conversation";
@@ -32,12 +33,15 @@ const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("retry"), id }),
   z.object({ type: z.literal("proposals"), workId: id }),
   z.object({ type: z.literal("decide"), id, accept: z.boolean() }),
-  z.object({ type: z.literal("start"), id, characterId: z.string().optional() }),
+  z.object({ type: z.literal("start"), id, characterId: z.string().optional(), fresh:z.boolean().optional() }),
   z.object({
     type: z.literal("action"),
     ...sessionArgs,
     elementId: z.string(),
   }),
+  z.object({type:z.literal("memories"),...sessionArgs}),
+  z.object({type:z.literal("pin"),...sessionArgs,message:z.number().int()}),
+  z.object({type:z.literal("editMemory"),...sessionArgs,memoryId:id,text:input,enabled:z.boolean()}),
   z.object({type:z.literal("playStatus"),...sessionArgs}),
   z.object({ type: z.literal("chat"), ...sessionArgs, input }),
 ]);
@@ -46,7 +50,15 @@ function backdrops() {
     .filter((name) => /^[a-z0-9-]+\.(webp|png|jpe?g)$/.test(name))
     .map((name) => "/art/" + name);
 }
+async function player(){
+  const jar=await cookies(), value=jar.get("studio_player")?.value, db=store();
+  if(value && db.memory.exists(value))return value;
+  const id=db.memory.newPlayer();
+  jar.set("studio_player",id,{httpOnly:true,sameSite:"lax",path:"/",maxAge:31536000});
+  return id;
+}
 export async function GET() {
+  await player();
   return Response.json({
     revisions: store().list(),
     backdrops: backdrops(),
@@ -77,7 +89,14 @@ function propose(base: string, selection: string, instruction: string) {
 }
 async function execute(cmd: z.infer<typeof command>) {
   const db = store();
+  if("sequence" in cmd)db.memory.scope(cmd.id,await player());
   switch (cmd.type) {
+    case "memories":case "pin":case "editMemory":{
+      db.session(cmd.id,cmd.sequence);
+      if(cmd.type==="pin")db.memory.pin(cmd.id,cmd.message);
+      if(cmd.type==="editMemory")db.memory.edit(cmd.id,cmd.memoryId,cmd.text,cmd.enabled);
+      return db.memory.list(db.memory.scope(cmd.id));
+    }
     case "source": return db.knowledge.detail(db.revision(cmd.id).work,cmd.sourceId);
     case "retrySource": {
       const work=db.revision(cmd.id).work;
@@ -95,7 +114,7 @@ async function execute(cmd: z.infer<typeof command>) {
     case "edit":
       return db.edit(cmd.id, cmd.patch);
     case "start":
-      return db.start(cmd.id, cmd.characterId);
+      return db.start(cmd.id, cmd.characterId,await player(),cmd.fresh);
     case "decide":
       return db.decide(cmd.id, cmd.accept);
     case "proposals":
@@ -121,7 +140,7 @@ async function execute(cmd: z.infer<typeof command>) {
       )
         throw new Error("请回到私信再发送消息");
       const next=await converse(db,work,session,cmd.input);
-      after(()=>db.history.maintain(next.id));
+      after(async()=>{await Promise.allSettled([db.history.maintain(next.id),db.memory.extract(next.id)])});
       return next;
     }
   }

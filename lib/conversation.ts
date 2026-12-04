@@ -8,7 +8,7 @@ export async function retrieve(db:StudioStore,work:Work,s:Session,query:string) 
   const start=performance.now();
   const docs=db.knowledge.search(work,s.characterId??work.characters[0].id,query,vector);
   const old=db.history.search(s,query,vector);
-  return {hits:[...old,...docs.hits].sort((a,b)=>a.rank-b.rank),excluded:docs.excluded,timings:{向量化:ms,检索:Math.round(performance.now()-start)}};
+  return {memories:db.memory.items(s.id,query,vector),hits:[...old,...docs.hits].sort((a,b)=>a.rank-b.rank),excluded:docs.excluded,timings:{向量化:ms,检索:Math.round(performance.now()-start)}};
 }
 const recalling = new Set<string>();
 export const isRecalling = (id:string)=>recalling.has(id);
