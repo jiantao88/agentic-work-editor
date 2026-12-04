@@ -29,6 +29,10 @@
 
 ## 角色资料与记忆
 
+![角色资料、长期记忆与隐私删除架构图](diagrams/knowledge-memory-arch.svg)
+
+[可交互架构图](diagrams/knowledge-memory-arch.html) · [SeeCode 图源](diagrams/knowledge-memory-arch.json)
+
 | 数据 | 归属和寿命 | 进入角色回复的方式 |
 |---|---|---|
 | 角色、世界书规则、资料清单 | 每份作品修订保存角色 ID、资料原文哈希和可见范围。旧作品的单角色升级为首个角色。 | 私信页绑定角色。角色过滤是服务端检索条件，模型标签只影响相关度。 |

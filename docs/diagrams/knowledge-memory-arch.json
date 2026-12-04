@@ -1,0 +1,84 @@
+{
+  "type": "architecture",
+  "title": "角色资料、长期记忆与隐私删除架构",
+  "subtitle": "角色权限在服务端过滤，上下文受预算约束，物理删除同时阻断并发后台回写。",
+  "eyebrow": "",
+  "caption": "自动语义向量等待上限 800ms；主动回忆每轮最多一次；删除在事务内递增 epoch 并截断 WAL。",
+  "dir": "LR",
+  "motion": "trace",
+  "lang": "zh-CN",
+  "fonts": "system",
+  "nodes": [
+    {
+      "id": "ui",
+      "label": "试玩与编辑台",
+      "sub": "Next.js · Cookie",
+      "kind": "external",
+      "icon": "person",
+      "row": 1,
+      "col": 0
+    },
+    {"id":"retrieval","label":"角色隔离检索","sub":"visibleTo · FTS5 · RRF","focal":true,"row":0,"col":2},
+    {"id":"converse","label":"对话与预算编排","sub":"converse · buildContext","focal":true,"row":1,"col":1},
+    {
+      "id": "privacy",
+      "label": "隐私删除闸口",
+      "sub": "epoch · secure_delete",
+      "kind": "security",
+      "icon": "lock",
+      "row": 2,
+      "col": 0
+    },
+    {
+      "id": "llm",
+      "label": "模型与向量服务",
+      "sub": "Cursor SDK · bge-m3",
+      "kind": "external",
+      "icon": "cloud",
+      "row": 0,
+      "col": 1
+    },
+    {
+      "id": "db",
+      "label": "SQLite 本地库",
+      "sub": "chunks · messages · WAL",
+      "kind": "store",
+      "icon": "database",
+      "row": 1,
+      "col": 2
+    },
+    {"id":"bg","label":"后台维护任务","sub":"after() · 摘要 · 提取","row":2,"col":1}
+  ],
+  "edges": [
+    ["ui","retrieval","导入资料"],
+    ["ui","converse","发私信","primary"],
+    ["ui","privacy","5 秒后删除"],
+    ["converse","retrieval","自动检索 / 回忆","primary"],
+    ["retrieval","db","按角色查三库","primary"],
+    ["retrieval","llm","查询向量","async"],
+    ["bg","db","校验版本写回","async"],
+    {"from":"converse","to":"llm","label":"预算上下文 / 回忆","kind":"primary","both":true},
+    ["converse","db","核对版本落库","primary"],
+    ["privacy","db","物理清理并截断 WAL"],
+    ["converse","bg","触发后台维护","async"]
+  ],
+  "evidence": [
+    {"id":"retrieval","file":"lib/knowledge.ts","line":291,"note":"服务端按角色可见范围执行 FTS5 与向量 RRF 检索"},
+    {"id":"converse","file":"lib/conversation.ts","line":63,"note":"检索、预算账本组装与单次主动回忆"},
+    {"id":"bg","file":"lib/memory.ts","line":190,"note":"每三轮提取玩家事实，并结合 history.maintain 滚动摘要"},
+    {"id":"privacy","file":"lib/privacy.ts","line":68,"note":"事务清理多表与 FTS5、递增 epoch 并截断 WAL"}
+  ],
+  "legend": {
+    "title": "图例",
+    "entries": {
+      "external": {"label":"外部交互"},
+      "backend": {"label":"核心模块"},
+      "security": {"label":"隐私边界"},
+      "store": {"label":"本地存储"},
+      "primary": {"label":"主链路"},
+      "async": {"label":"异步任务"},
+      "focal": {"label":"关键环节"},
+      "default": {"label":"调用流"}
+    }
+  }
+}

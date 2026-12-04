@@ -9,28 +9,28 @@
   "fonts": "system",
   "legend": false,
   "participants": [
-    {"id":"author","label":"创作者","kind":"external","icon":"person"},
-    {"id":"editor","label":"编辑器","focal":true},
-    {"id":"model","label":"Cursor 模型"},
-    {"id":"runtime","label":"玩家运行时","focal":true},
-    {"id":"db","label":"SQLite","kind":"store"}
+    {"id": "author", "label": "创作者", "kind": "external", "icon": "person"},
+    {"id": "editor", "label": "编辑器", "focal": true},
+    {"id": "model", "label": "Cursor 模型"},
+    {"id": "runtime", "label": "玩家运行时", "focal": true},
+    {"id": "db", "label": "SQLite", "kind": "store", "icon": "database"}
   ],
   "messages": [
-    ["author","editor","选中客厅，要求改为茶几热区"],
-    ["editor","model","当前作品、选中对象、指令"],
-    ["model","editor","局部修改提案","reply"],
-    ["editor","author","校验引用，展示差异","reply"],
-    ["author","editor","确认应用"],
-    ["editor","db","事务内核对基准版本，保存新修订","primary"],
-    ["runtime","db","绑定新修订，创建试玩会话"],
-    ["runtime","db","点击茶几，保存状态与事件","primary"],
-    ["runtime","model","回到私信：历史、状态、命中条目及输入"],
-    ["model","runtime","角色回复","reply"],
-    ["runtime","db","核对会话序号，保存本轮请求与回复"]
+    ["author", "editor", "选中客厅，要求改为茶几热区"],
+    ["editor", "model", "当前作品、选中对象、指令"],
+    ["model", "editor", "局部修改提案", "reply"],
+    ["editor", "author", "校验引用，展示差异", "reply"],
+    ["author", "editor", "确认应用"],
+    ["editor", "db", "事务内核对基准版本，保存新修订", "primary"],
+    ["runtime", "db", "绑定新修订与角色，创建试玩会话"],
+    ["runtime", "db", "点击茶几，保存状态与事件", "primary"],
+    ["runtime", "model", "按角色检索资料与记忆，组装预算上下文"],
+    ["model", "runtime", "角色回复（必要时先请求一次回忆）", "reply"],
+    ["runtime", "db", "核对序号与 epoch，保存本轮并触发后台维护"]
   ],
-  "evidence":[
-    {"id":"editor","file":"app/api/studio/route.ts","line":51,"note":"生成提案"},
-    {"id":"db","file":"lib/store.ts","line":231,"note":"确认提案并提交修订"},
-    {"id":"runtime","file":"app/api/studio/route.ts","line":107,"note":"组装本轮上下文并请求模型"}
+  "evidence": [
+    {"id": "editor", "file": "app/api/studio/route.ts", "line": 112, "note": "后台生成提案"},
+    {"id": "db", "file": "lib/store.ts", "line": 244, "note": "事务内核对基准修订并提交新版本"},
+    {"id": "runtime", "file": "lib/conversation.ts", "line": 63, "note": "角色隔离检索、预算组装与单次主动回忆"}
   ]
 }
