@@ -352,12 +352,19 @@ fieldset:disabled select {
   text-align: left;
 }
 .item span {
+  flex: 0 0 auto;
+  max-width: calc(100% - 6em - 10px);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .item small {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .item:hover:enabled {
   background: #f0ece6;

@@ -215,8 +215,8 @@ export default function Studio() {
         aria-current={selected === id ? "true" : undefined}
         onClick={() => select(id)}
       >
-        <span>{title}</span>
-        <small>{hint}</small>
+        <span title={title}>{title}</span>
+        <small title={hint}>{hint}</small>
       </button>
     </li>
   );
