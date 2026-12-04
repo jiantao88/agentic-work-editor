@@ -138,7 +138,7 @@ export default function Player({
             {busy && (
               <p className="msg assistant typing" aria-label="对方正在输入">
                 {recalling ? (
-                  "她在回想…"
+                  role.name + "正在回想…"
                 ) : (
                   <>
                     <i />
@@ -332,7 +332,7 @@ export function Trace({ rev, session }: { rev: Revision; session: Session }) {
         <h2>AI 每轮读到的内容</h2>
         <p>
           给{role.name}
-          发一条私信后，这里会列出她回复时读到的人设、刚发生的动作和世界书，以及哪些世界书没有用上。
+          发一条私信后，这里会列出回复时读到的人设、刚发生的动作和世界书，以及哪些世界书没有用上。
         </p>
       </section>
     );
@@ -412,7 +412,10 @@ export function Trace({ rev, session }: { rev: Revision; session: Session }) {
                         key={key}
                         title={key + " " + n + " 字"}
                         style={{
-                          width: (100 * n) / turn.context.ledger.budget + "%",
+                          width:
+                            turn.context.ledger.budget > 0
+                              ? (100 * n) / turn.context.ledger.budget + "%"
+                              : "0%",
                           background: [
                             "#444038",
                             "#876344",

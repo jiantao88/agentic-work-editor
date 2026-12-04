@@ -218,8 +218,8 @@ export function knowledgeStore(db: DatabaseSync) {
             const tags = z
               .array(
                 z.object({
-                  tags: z.array(z.string().max(80)).max(20),
-                  people: z.array(z.string().max(200)).max(20),
+                  tags: z.array(z.string().trim().min(1).max(80)).max(20),
+                  people: z.array(z.string().trim().min(1).max(200)).max(20),
                 }),
               )
               .length(rows.length)
@@ -317,7 +317,7 @@ export function knowledgeStore(db: DatabaseSync) {
       const long = [...word].length >= 3;
       const predicate = long
         ? "c.id IN (SELECT rowid FROM chunk_index WHERE chunk_index MATCH ?)"
-        : "instr(c.heading || c.text,?)>0";
+        : "instr(c.heading || char(10) || c.text,?)>0";
       const match = '"' + word.replaceAll('"', '""') + '"';
       const order = long
         ? " (SELECT rank FROM chunk_index WHERE rowid=c.id AND chunk_index MATCH ?), "
@@ -364,7 +364,7 @@ export function knowledgeStore(db: DatabaseSync) {
         ...JSON.parse(String(row.tags ?? "[]")),
         ...JSON.parse(String(row.people ?? "[]")),
       ];
-      if (tags.some((t) => query.includes(t))) {
+      if (tags.some((t) => t.trim() && query.includes(t))) {
         const prev = scores.get(id);
         scores.set(id, {
           hit: prev?.hit ?? hit,

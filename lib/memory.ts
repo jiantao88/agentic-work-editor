@@ -18,7 +18,7 @@ type Scope = { player: string; work: string; role: string; lane: string };
 const scopeSql = "player=? AND work=? AND role=? AND lane=?";
 const params = (s: Scope) => [s.player, s.work, s.role, s.lane];
 const sensitive =
-  /(?:\+?86[ -]?)?1[3-9]\d{9}|\d{17}[\dXx]|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i;
+  /(?<!\d)(?:\+?86[ -]?)?1[3-9]\d{9}(?!\d)|(?<!\d)\d{17}[\dXx](?!\d)|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i;
 const categories = z.enum(["偏好", "关系变化", "约定", "重要事件"]);
 const updates = z
   .array(
@@ -185,6 +185,7 @@ export function memoryStore(
       }));
   }
   const active = new Set<string>();
+  const failedBatches = new Map<string, number>();
   async function extract(session: string, model = complete) {
     if (active.has(session)) return;
     active.add(session);
@@ -242,7 +243,32 @@ export function memoryStore(
             );
           }
         }
-        if (!ops) break;
+        const batchKey = session + ":" + s.cursor;
+        if (!ops) {
+          const failures = (failedBatches.get(batchKey) ?? 0) + 1;
+          if (failures >= 2) {
+            failedBatches.delete(batchKey);
+            const skipped = transaction(() => {
+              if (
+                before !== version() ||
+                !db
+                  .prepare("SELECT 1 FROM owners WHERE session=? AND cursor=?")
+                  .get(session, s.cursor)
+              )
+                return false;
+              db.prepare("UPDATE owners SET cursor=? WHERE session=?").run(
+                rows.at(-1)!.id,
+                session,
+              );
+              return true;
+            });
+            if (skipped) continue;
+          } else {
+            failedBatches.set(batchKey, failures);
+          }
+          break;
+        }
+        failedBatches.delete(batchKey);
         const committed = transaction(() => {
           if (
             before !== version() ||

@@ -417,6 +417,7 @@ test("删除期间返回的模型、摘要和提取结果无法恢复已清理�
       if (++entered === 3) started();
       await barrier;
     }
+    const replyCountBefore = s.messages.length;
     const reply = converse(db, rev.work, s, "再讲一次", async () => {
       await wait();
       return fake();
@@ -440,18 +441,144 @@ test("删除期间返回的模型、摘要和提取结果无法恢复已清理�
       };
     });
     await allStarted;
-    db.privacy.remove(s.id, s.sequence, player, {
+    const removed = db.privacy.remove(s.id, s.sequence, player, {
       kind: "turn",
       message: s.messages[1].id!,
     });
+    assert.equal(removed.checkpointBusy, false);
     release();
     await Promise.all([assert.rejects(reply), roll, extract]);
+    assert.equal(s.messages.length, replyCountBefore);
     assert.equal(db.history.summary(s.id), "");
     assert.equal(db.memory.list(db.memory.scope(s.id)).length, 0);
     assert.equal(
       JSON.stringify(db.session(s.id, s.sequence + 1)).includes("迟到的旧秘密"),
       false,
     );
+  } finally {
+    db.close();
+  }
+});
+
+test("主动回忆合并长期记忆；空标签不误命中且短词不跨标题正文边界", async () => {
+  const db = openStore(":memory:");
+  try {
+    const rev = cast(db),
+      player = db.memory.newPlayer();
+    const withSource = db.saveSource(
+      rev.id,
+      undefined,
+      "边界测试",
+      "# 夜海\n苔藓长在石阶边。",
+    );
+    const sourceId = withSource.work.sources[0].id;
+    assert.deepEqual(
+      db.knowledge.search(withSource.work, "lead", "海苔").hits,
+      [],
+    );
+    await db.knowledge.enrich(withSource.work, sourceId, async () => ({
+      model: "fixture",
+      content: JSON.stringify([{ tags: [""], people: [] }]),
+    }));
+    assert.ok(db.knowledge.detail(withSource.work, sourceId).error);
+    assert.deepEqual(
+      db.knowledge.search(withSource.work, "lead", "毫不相干的词").hits,
+      [],
+    );
+    let s = db.start(withSource.id, "lead", player);
+    for (let i = 0; i < 11; i++)
+      s = await converse(
+        db,
+        withSource.work,
+        s,
+        i === 0 ? "我最喜欢薄荷糖。" : "今天天气不错" + i,
+        fake,
+      );
+    const sourceMsg = s.messages[1].id!;
+    await db.memory.extract(s.id, async (messages) => ({
+      model: "fixture",
+      content: messages[1].content.includes("薄荷糖")
+        ? JSON.stringify([
+            {
+              op: "add",
+              kind: "偏好",
+              text: "最喜欢薄荷糖",
+              sources: [sourceMsg],
+            },
+          ])
+        : "[]",
+    }));
+    let calls = 0;
+    s = await converse(
+      db,
+      withSource.work,
+      s,
+      "柜子里那种清凉零食是什么？",
+      async (messages) => {
+        if (++calls === 1)
+          return { model: "fixture", content: '{"recall":"薄荷糖"}' };
+        assert.ok(messages[0].content.includes("最喜欢薄荷糖"));
+        return { model: "fixture", content: "是你喜欢的薄荷糖。" };
+      },
+    );
+    assert.equal(calls, 2);
+    assert.ok(s.turns.at(-1)!.reply.includes("薄荷糖"));
+  } finally {
+    db.close();
+  }
+});
+
+test("记忆提取连续格式失败后跳过坏批次，数字边界不误伤长编号，roleWork 默认回退首角色", async () => {
+  const db = openStore(":memory:");
+  try {
+    const rev = cast(db),
+      player = db.memory.newPlayer();
+    let s = db.start(rev.id, "lead", player);
+    for (let i = 0; i < 6; i++)
+      s = await converse(
+        db,
+        rev.work,
+        s,
+        i === 4 ? "我的游戏编号是 13800138000999，约好周末见" : "普通闲聊" + i,
+        fake,
+      );
+    await db.memory.extract(s.id, async () => ({
+      model: "fixture",
+      content: "not-json",
+    }));
+    await db.memory.extract(s.id, async (messages) => {
+      if (messages[1].content.includes("普通闲聊0"))
+        return { model: "fixture", content: "still-bad" };
+      const batch = JSON.parse(messages[1].content).messages as {
+        id: number;
+        role: string;
+        content: string;
+      }[];
+      const msg = batch.find(
+        (m) => m.role === "user" && m.content.includes("13800138000999"),
+      )!;
+      return {
+        model: "fixture",
+        content: JSON.stringify([
+          {
+            op: "add",
+            kind: "约定",
+            text: "编号 13800138000999 周末见",
+            sources: [msg.id],
+          },
+          {
+            op: "add",
+            kind: "约定",
+            text: "手机号 13800138000",
+            sources: [msg.id],
+          },
+        ]),
+      };
+    });
+    const list = db.memory.list(db.memory.scope(s.id));
+    assert.equal(list.length, 1);
+    assert.ok(list[0].text.includes("13800138000999"));
+    assert.equal(db.roleWork(rev.id).characters[0].id, "lead");
   } finally {
     db.close();
   }

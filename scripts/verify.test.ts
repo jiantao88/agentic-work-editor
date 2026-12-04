@@ -16,7 +16,7 @@ import {
 } from "../lib/domain";
 import { Conflict, openStore } from "../lib/store";
 import { examples } from "../lib/example";
-import { generate, GenerationError } from "../lib/model";
+import { generate, GenerationError, modelStatus } from "../lib/model";
 import { placeSpot } from "../app/scene";
 import { Agent } from "@cursor/sdk";
 import { cursorComplete } from "../lib/cursor";
@@ -464,7 +464,11 @@ test("旧格式的作品和提案（lounge 布局、单个关键词）读出时�
 
 test("Cursor SDK 接收当轮完整上下文，返回实际模型名并关闭本轮 Agent", async (t) => {
   const originalKey = process.env.CURSOR_API_KEY;
+  const originalModel = process.env.CURSOR_MODEL;
+  const originalParams = process.env.CURSOR_MODEL_PARAMS;
   process.env.CURSOR_API_KEY = "unit-test-only";
+  delete process.env.CURSOR_MODEL;
+  delete process.env.CURSOR_MODEL_PARAMS;
   const messages = [
     { role: "system", content: "你是林晚。" },
     { role: "user", content: "刚下播吗？" },
@@ -473,30 +477,35 @@ test("Cursor SDK 接收当轮完整上下文，返回实际模型名并关闭本
   let closed = 0;
   let rejectRun = false;
   try {
-    t.mock.method(Agent, "create", async (options: { tools: unknown[] }) => {
-      assert.deepEqual(options.tools, []);
-      return {
-        send: async (prompt: string) => {
-          transmitted = prompt;
-          return {
-            wait: async () =>
-              rejectRun
-                ? {
-                    status: "error",
-                    error: { message: "Invalid User API Key" },
-                  }
-                : {
-                    status: "finished",
-                    result: "对呀，刚关麦。",
-                    model: { id: "resolved-model" },
-                  },
-          };
-        },
-        close: () => {
-          closed++;
-        },
-      };
-    });
+    t.mock.method(
+      Agent,
+      "create",
+      async (options: { tools: unknown[]; model: unknown }) => {
+        assert.deepEqual(options.tools, []);
+        assert.deepEqual(options.model, { id: "grok-4.7" });
+        return {
+          send: async (prompt: string) => {
+            transmitted = prompt;
+            return {
+              wait: async () =>
+                rejectRun
+                  ? {
+                      status: "error",
+                      error: { message: "Invalid User API Key" },
+                    }
+                  : {
+                      status: "finished",
+                      result: "对呀，刚关麦。",
+                      model: { id: "resolved-model" },
+                    },
+            };
+          },
+          close: () => {
+            closed++;
+          },
+        };
+      },
+    );
     const result = await cursorComplete(messages);
     assert.equal(result.sdkPrompt, transmitted);
     assert.ok(transmitted.includes(JSON.stringify(messages)));
@@ -508,6 +517,63 @@ test("Cursor SDK 接收当轮完整上下文，返回实际模型名并关闭本
   } finally {
     if (originalKey === undefined) delete process.env.CURSOR_API_KEY;
     else process.env.CURSOR_API_KEY = originalKey;
+    if (originalModel === undefined) delete process.env.CURSOR_MODEL;
+    else process.env.CURSOR_MODEL = originalModel;
+    if (originalParams === undefined) delete process.env.CURSOR_MODEL_PARAMS;
+    else process.env.CURSOR_MODEL_PARAMS = originalParams;
+  }
+});
+
+test("Grok High Fast 以参数传给 Cursor SDK，界面显示档位", async (t) => {
+  const originalKey = process.env.CURSOR_API_KEY;
+  const originalModel = process.env.CURSOR_MODEL;
+  const originalParams = process.env.CURSOR_MODEL_PARAMS;
+  process.env.CURSOR_API_KEY = "unit-test-only";
+  process.env.CURSOR_MODEL = "grok-4.7";
+  process.env.CURSOR_MODEL_PARAMS =
+    "context=256k, reasoning_effort=high, fast=true";
+  try {
+    t.mock.method(Agent, "create", async (options: { model: unknown }) => {
+      assert.deepEqual(options.model, {
+        id: "grok-4.7",
+        params: [
+          { id: "context", value: "256k" },
+          { id: "reasoning_effort", value: "high" },
+          { id: "fast", value: "true" },
+        ],
+      });
+      return {
+        send: async () => ({
+          wait: async () => ({
+            status: "finished",
+            result: "好。",
+            model: { id: "grok-4.7" },
+          }),
+        }),
+        close() {},
+      };
+    });
+    const result = await cursorComplete([{ role: "user", content: "在吗" }]);
+    assert.equal(result.model, "grok-4.7 · 256k · high · fast");
+    process.env.CURSOR_MODEL_PARAMS =
+      "context=256k, reasoning_effort=high, fast=true,";
+    const trailing = await cursorComplete([{ role: "user", content: "在吗" }]);
+    assert.equal(trailing.model, "grok-4.7 · 256k · high · fast");
+    process.env.CURSOR_MODEL_PARAMS = "fast";
+    const status = await modelStatus();
+    assert.equal(status.configured, false);
+    assert.match(status.provider, /参数配置有误/);
+    await assert.rejects(
+      cursorComplete([{ role: "user", content: "在吗" }]),
+      /CURSOR_MODEL_PARAMS/,
+    );
+  } finally {
+    if (originalKey === undefined) delete process.env.CURSOR_API_KEY;
+    else process.env.CURSOR_API_KEY = originalKey;
+    if (originalModel === undefined) delete process.env.CURSOR_MODEL;
+    else process.env.CURSOR_MODEL = originalModel;
+    if (originalParams === undefined) delete process.env.CURSOR_MODEL_PARAMS;
+    else process.env.CURSOR_MODEL_PARAMS = originalParams;
   }
 });
 
@@ -574,6 +640,31 @@ test("空库默认打开实录最终版，旧版可试玩且可以从最终版�
     assert.equal(recast.work.character.name, "林小晚");
     assert.equal(db.start(recast.id).messages[0].content, "还没睡？");
     assert.equal(db.start(final.id).messages[0].content, final.work.opening);
+    assert.deepEqual(
+      outsideSelection(final.work, "new-role", {
+        summary: "新增角色",
+        operations: [
+          {
+            op: "putCharacter",
+            characterId: "role_new",
+            character: { name: "阿青", persona: "隔壁邻居。" },
+            opening: "晚上好。",
+          },
+        ],
+      }),
+      [],
+    );
+    assert.throws(
+      () =>
+        validate({
+          ...final.work,
+          sources: [
+            { id: "dup", title: "甲", hash: "a".repeat(64) },
+            { id: "dup", title: "乙", hash: "b".repeat(64) },
+          ],
+        }),
+      /资料标识符重复/,
+    );
   } finally {
     db.close();
   }

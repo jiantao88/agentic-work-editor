@@ -220,6 +220,7 @@ export function validate(value: unknown): Work {
   unique(work.pages, "页面");
   unique(work.actions, "动作");
   unique(work.lore, "世界书");
+  unique(work.sources, "资料");
   if (!work.pages.some((p) => p.id === work.startPageId && p.layout === "chat"))
     throw new Error("开场必须指向私信页");
   for (const p of work.pages) {
@@ -344,7 +345,11 @@ export function outsideSelection(work: Work, selection: string, patch: Patch) {
           outside.add("世界书「" + target.title + "」");
         break;
       }
-      case "putCharacter":
+      case "putCharacter": {
+        const isNew =
+          !!op.characterId &&
+          !work.characters.some((c) => c.id === op.characterId);
+        if (isNew && selection === "new-role") break;
         if (
           selection !==
           (op.characterId && op.characterId !== work.characters[0].id
@@ -352,6 +357,7 @@ export function outsideSelection(work: Work, selection: string, patch: Patch) {
             : "character")
         )
           outside.add("角色与开场");
+      }
     }
   }
   return [...outside];

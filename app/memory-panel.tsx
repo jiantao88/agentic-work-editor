@@ -5,9 +5,13 @@ import type { Session } from "../lib/domain";
 import { post } from "./request";
 export default function MemoryPanel({
   session,
+  roleName,
+  fresh,
   onChange,
 }: {
   session: Session;
+  roleName: string;
+  fresh: boolean;
   onChange: (s: Session) => void;
 }) {
   const [rows, setRows] = useState<MemoryItem[]>([]),
@@ -15,22 +19,29 @@ export default function MemoryPanel({
     [open, setOpen] = useState(false);
   const [pending, setPending] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const latest = useRef(session);
-  latest.current = session;
+  const latest = useRef({ session, fresh });
+  latest.current = { session, fresh };
   useEffect(() => () => clearTimeout(timer.current), []);
-  function forget(target: object, label: string) {
+  function forget(
+    target: { kind: "turn"; message: number } | { kind: "memory"; id: string } | { kind: "character" | "player" },
+    label: string,
+  ) {
     clearTimeout(timer.current);
     setPending(label);
     timer.current = setTimeout(async () => {
       try {
-        const next = await post<Session>({
+        const res = await post<Session & { warning?: string }>({
           type: "forget",
           id: session.id,
-          sequence: latest.current.sequence,
+          sequence: latest.current.session.sequence,
+          fresh: latest.current.fresh,
           target,
         });
+        const { warning, ...next } = res;
+        setError(warning ?? "");
+        if (target.kind === "character" || target.kind === "player")
+          setRows([]);
         onChange(next);
-        setRows([]);
       } catch (e) {
         setError(String(e));
       } finally {
@@ -66,7 +77,7 @@ export default function MemoryPanel({
       className="memory-panel"
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
-      <summary>她记得 · 管理记忆</summary>
+      <summary>{roleName}记得 · 管理记忆</summary>
       {rows.map((m) => (
         <form
           key={m.id + ":" + m.text + ":" + m.enabled}
@@ -146,8 +157,12 @@ export default function MemoryPanel({
         </select>
       </label>
       <div className="privacy-actions">
-        <button onClick={() => forget({ kind: "character" }, "让她忘了我")}>
-          让她忘了我
+        <button
+          onClick={() =>
+            forget({ kind: "character" }, "让" + roleName + "忘了我")
+          }
+        >
+          让{roleName}忘了我
         </button>
         <button onClick={() => forget({ kind: "player" }, "删除我的全部数据")}>
           删除我的全部数据

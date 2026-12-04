@@ -14,7 +14,7 @@ npm run dev
 
 打开终端显示的本地地址（默认 http://127.0.0.1:3000）。首次请求会创建 `.local/studio.sqlite`。重启后会保留作品和版本。仅需查看预置版本或试玩场景动作时，模型配置可以留空。
 
-创作助手和角色私信默认使用官方 `@cursor/sdk`。在 `.env.local` 设置 `LLM_PROVIDER=cursor`、`CURSOR_API_KEY` 并重启。也可以运行 `npm run cursor:login`，在官方网页授权后重启工作台。此命令只更新本项目的 `.env.local`。已通过 SDK 登录且未显式配置密钥时，也可使用 SDK 默认凭据。模型默认 `grok-4.7`，可通过 `CURSOR_MODEL` 指定账号可用的模型。密钥仅在服务端读取。
+创作助手和角色私信默认使用官方 `@cursor/sdk`。在 `.env.local` 设置 `LLM_PROVIDER=cursor`、`CURSOR_API_KEY` 并重启。也可以运行 `npm run cursor:login`，在官方网页授权后重启工作台。此命令只更新本项目的 `.env.local`。已通过 SDK 登录且未显式配置密钥时，也可使用 SDK 默认凭据。模型默认 `grok-4.7`，可通过 `CURSOR_MODEL` 指定账号可用的模型。推理档位、Fast 和上下文长度用 `CURSOR_MODEL_PARAMS`，例如 `context=256k,reasoning_effort=high,fast=true`。密钥仅在服务端读取。
 
 每次请求开启一个独立的文本 Agent，传入本次编辑指令或会话上下文；Agent 使用空文件系统和空工具列表。试玩窗口可查看当轮传给 SDK 的提示及返回的模型名。配置显示说明本地存在认证配置，账号权限由实际调用验证。
 
@@ -53,7 +53,7 @@ npm run dev
 在 `.env.local` 中配置 `EMBED_BASE_URL=https://api.siliconflow.cn/v1`、`EMBED_MODEL=BAAI/bge-m3` 和 `EMBED_API_KEY` 可启用向量检索。生成关键词与角色标签使用现有聊天模型。公开手记约 6000 字，另有一份约 500 字的资料只对林晚开放。左栏能单独导入或替换原文、指定角色、检查每块的补充进度和重试。
 
 1. 切换试玩角色到周禾，问「林晚给我留的饭团放在哪里」。查看诊断里的资料命中和因角色权限排除的片段数。切回林晚，询问灰信封里的车票，查看检索来源。历史版本 V2、V3、V4 分别对应加入角色、导入公开资料和导入私密资料。
-2. 点击气泡后选「记住这句」，打开「她记得」管理来源、启用状态和删除。每三轮完整对话后台尝试提取事实。使用同一浏览器、作品、角色从头玩，可以继续使用已有记忆；勾选「新局独立记忆」后，新的一局独立读写。
+2. 点击气泡后选「记住这句」，打开「{角色名}记得 · 管理记忆」管理来源、启用状态和删除。每三轮完整对话后台尝试提取事实。使用同一浏览器、作品、角色从头玩，可以继续使用已有记忆；勾选「新局独立记忆」后，新的一局独立读写。
 3. 运行 `npm run verify` 可离线检查三万字导入、200 回合、权限和物理删除。运行 `npm run experiment:recall` 会调用配置的真实服务，把本次结果写入 `docs/walkthrough/recall.json`。自动语义查询等待最多 800 毫秒；主动回忆每轮最多一次，可用 `ACTIVE_RECALL=false` 关闭。上下文字数上限由 `CONTEXT_CHAR_BUDGET` 设置，默认 12000。
 
 [资料、记忆和删除的架构说明](docs/ARCHITECTURE.md#角色资料与记忆) · [试玩截图及实验记录](docs/WALKTHROUGH.md#8-角色资料与历史回忆)

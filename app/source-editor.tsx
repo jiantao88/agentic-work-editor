@@ -22,12 +22,19 @@ export default function SourceEditor({
   rev,
   id,
   editable,
-  saved,
+  busy: outerBusy,
+  onSave,
 }: {
   rev: Revision;
   id: string;
   editable: boolean;
-  saved: (r: Revision) => Promise<void>;
+  busy: boolean;
+  onSave: (payload: {
+    sourceId?: string;
+    title: string;
+    text: string;
+    visibleTo?: string[];
+  }) => Promise<void>;
 }) {
   const ref = rev.work.sources.find((s) => s.id === id);
   const [title, setTitle] = useState(ref?.title ?? "");
@@ -55,7 +62,7 @@ export default function SourceEditor({
     !!detail &&
     detail.chunks.some((c) => !c.tags || (!!detail.model && !c.dim));
   useEffect(() => {
-    if (!unfinished || detail?.error) return;
+    if (!detail?.running) return;
     let active = true;
     const timer = setInterval(
       () =>
@@ -68,7 +75,7 @@ export default function SourceEditor({
       active = false;
       clearInterval(timer);
     };
-  }, [unfinished, detail?.error, id, rev.id]);
+  }, [detail?.running, id, rev.id]);
   return (
     <form
       className="details"
@@ -77,16 +84,12 @@ export default function SourceEditor({
         setBusy(true);
         setError("");
         try {
-          await saved(
-            await post<Revision>({
-              type: "saveSource",
-              id: rev.id,
-              sourceId: ref?.id,
-              title,
-              text,
-              visibleTo: roles.length ? roles : undefined,
-            }),
-          );
+          await onSave({
+            sourceId: ref?.id,
+            title,
+            text,
+            visibleTo: roles.length ? roles : undefined,
+          });
         } catch (e) {
           setError(String(e));
         } finally {
@@ -94,7 +97,7 @@ export default function SourceEditor({
         }
       }}
     >
-      <fieldset disabled={!editable || busy || (!!ref && !detail)}>
+      <fieldset disabled={!editable || busy || outerBusy || (!!ref && !detail)}>
         <label>
           资料名称
           <input

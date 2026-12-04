@@ -110,8 +110,15 @@ export async function converse(
       const unique = new Map<string, (typeof found.hits)[number]>();
       for (const hit of [...found.hits, ...retrieval.hits])
         if (!unique.has(hit.id)) unique.set(hit.id, hit);
+      const uniqueMemories = new Map<string, (typeof found.memories)[number]>();
+      for (const item of [...found.memories, ...retrieval.memories])
+        if (!uniqueMemories.has(item.id)) uniqueMemories.set(item.id, item);
+      const mergedMemories = [...uniqueMemories.values()].sort(
+        (a, b) => Number(b.kind === "钉住") - Number(a.kind === "钉住"),
+      );
       context = buildContext(work, s, input, {
         ...extras,
+        memories: mergedMemories,
         hits: [...unique.values()],
         instruction:
           "已按「" +
@@ -132,18 +139,25 @@ export async function converse(
     }
   }
   context.ledger.timings["模型"] = Math.round(modelMs);
-  s.messages.push(
-    { role: "user", content: input },
-    { role: "assistant", content: reply.content },
-  );
-  s.turns.push({
-    input,
-    recall,
-    model: reply.model,
-    sdkPrompt: reply.sdkPrompt,
-    context,
-    reply: reply.content,
-  });
+  const next: Session = {
+    ...s,
+    messages: [
+      ...s.messages,
+      { role: "user", content: input },
+      { role: "assistant", content: reply.content },
+    ],
+    turns: [
+      ...s.turns,
+      {
+        input,
+        recall,
+        model: reply.model,
+        sdkPrompt: reply.sdkPrompt,
+        context,
+        reply: reply.content,
+      },
+    ],
+  };
   if (epoch !== db.epoch(s.id)) throw new Error("记忆已发生删除，请重新发送");
-  return db.persist(s);
+  return db.persist(next);
 }

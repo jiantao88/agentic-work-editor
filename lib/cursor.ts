@@ -1,7 +1,46 @@
 import { Agent, Cursor, emptyFs } from "@cursor/sdk";
 
-export const cursorModel = () =>
-  process.env.CURSOR_MODEL?.trim() || "grok-4.7";
+function cursorSelection() {
+  const id = process.env.CURSOR_MODEL?.trim() || "grok-4.7";
+  const raw = process.env.CURSOR_MODEL_PARAMS?.trim();
+  if (!raw) return { id };
+  const parts = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return { id };
+  const params = parts.map((part) => {
+    const eq = part.indexOf("=");
+    const paramId = (eq < 0 ? part : part.slice(0, eq)).trim();
+    const value = eq < 0 ? "" : part.slice(eq + 1).trim();
+    if (!paramId || !value)
+      throw new Error(
+        "CURSOR_MODEL_PARAMS 格式应为 id=value，多项用逗号分隔。",
+      );
+    return { id: paramId, value };
+  });
+  return { id, params };
+}
+
+function formatModel(
+  id: string,
+  params?: { id: string; value: string }[],
+) {
+  const notes: string[] = [];
+  for (const param of params ?? []) {
+    if (param.id === "context" || param.id === "reasoning_effort")
+      notes.push(param.value);
+    else if (param.id === "fast")
+      notes.push(param.value === "true" ? "fast" : "fast=" + param.value);
+    else notes.push(param.id + "=" + param.value);
+  }
+  return notes.length ? id + " · " + notes.join(" · ") : id;
+}
+
+export const cursorModel = () => {
+  const selection = cursorSelection();
+  return formatModel(selection.id, selection.params);
+};
 
 export async function cursorConfigured() {
   if (
@@ -20,10 +59,10 @@ export async function cursorComplete(
     throw new Error(
       "Cursor SDK 待授权。请在 .env.local 设置 CURSOR_API_KEY，或完成 SDK 登录后重试。",
     );
-  const model = cursorModel();
+  const selection = cursorSelection();
   const agent = await Agent.create({
     apiKey: process.env.CURSOR_API_KEY || undefined,
-    model: { id: model },
+    model: selection,
     local: { fs: emptyFs(), settingSources: [] },
     tools: [],
   });
@@ -44,9 +83,13 @@ export async function cursorComplete(
           throw new Error("Cursor SDK 鉴权失败，请检查 CURSOR_API_KEY。");
         throw new Error("Cursor SDK 未完成请求：" + reason);
       }
+      const echoed = result.model?.params;
       return {
         content: result.result,
-        model: result.model?.id || model,
+        model: formatModel(
+          result.model?.id || selection.id,
+          echoed && echoed.length > 0 ? echoed : selection.params,
+        ),
         sdkPrompt: prompt,
       };
     } finally {

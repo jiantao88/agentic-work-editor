@@ -54,6 +54,7 @@ const command = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("forget"),
     ...sessionArgs,
+    fresh: z.boolean().optional(),
     target: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("turn"), message: z.number().int() }),
       z.object({ kind: z.literal("memory"), id }),
@@ -97,12 +98,16 @@ async function player() {
   return id;
 }
 export async function GET() {
-  await player();
-  return Response.json({
-    revisions: store().list(),
-    backdrops: backdrops(),
-    ...(await modelStatus()),
-  });
+  try {
+    await player();
+    return Response.json({
+      revisions: store().list(),
+      backdrops: backdrops(),
+      ...(await modelStatus()),
+    });
+  } catch (e) {
+    return Response.json({ error: describe(e) }, { status: 500 });
+  }
 }
 function propose(base: string, selection: string, instruction: string) {
   const db = store();
@@ -134,15 +139,27 @@ async function execute(cmd: z.infer<typeof command>) {
     case "forget": {
       const current = db.session(cmd.id, cmd.sequence),
         id = await player();
-      db.privacy.remove(cmd.id, cmd.sequence, id, cmd.target);
-      if (cmd.target.kind === "player" || cmd.target.kind === "character")
-        return db.start(
+      const { checkpointBusy } = db.privacy.remove(
+        cmd.id,
+        cmd.sequence,
+        id,
+        cmd.target,
+      );
+      const warning = checkpointBusy
+        ? "记录已删除；数据库正被其他进程读取，日志清理需等待其释放"
+        : undefined;
+      if (cmd.target.kind === "player" || cmd.target.kind === "character") {
+        const next = db.start(
           current.revisionId,
           current.characterId,
           await player(),
+          cmd.fresh,
         );
+        return warning ? { ...next, warning } : next;
+      }
       if (cmd.target.kind === "turn") after(() => db.history.maintain(cmd.id));
-      return db.session(cmd.id, cmd.sequence + 1);
+      const next = db.session(cmd.id, cmd.sequence + 1);
+      return warning ? { ...next, warning } : next;
     }
     case "memories":
     case "pin":
@@ -197,10 +214,7 @@ async function execute(cmd: z.infer<typeof command>) {
     case "action":
     case "chat": {
       const session = db.session(cmd.id, cmd.sequence);
-      const work = db.roleWork(
-        session.revisionId,
-        session.characterId ?? "lead",
-      );
+      const work = db.roleWork(session.revisionId, session.characterId);
       if (cmd.type === "action")
         return db.persist(applyElement(work, session, cmd.elementId));
       if (

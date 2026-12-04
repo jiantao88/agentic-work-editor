@@ -164,6 +164,34 @@ export default function Studio() {
       });
       await refresh();
       await open(r.id, true);
+      if (
+        edit.op === "putCharacter" &&
+        edit.characterId &&
+        !rev?.work.characters.some((c) => c.id === edit.characterId)
+      )
+        select("role:" + edit.characterId);
+    });
+  }
+  function saveSource(payload: {
+    sourceId?: string;
+    title: string;
+    text: string;
+    visibleTo?: string[];
+  }) {
+    return run(async () => {
+      const r = await post<Revision>({
+        type: "saveSource",
+        id: rev!.id,
+        ...payload,
+      });
+      await refresh();
+      await open(r.id, true);
+      const targetId =
+        payload.sourceId ??
+        r.work.sources.find(
+          (s) => !rev?.work.sources.some((old) => old.id === s.id),
+        )?.id;
+      if (targetId) select("source:" + targetId);
     });
   }
   function apply(p: ProposalView) {
@@ -399,18 +427,8 @@ export default function Studio() {
                 rev={rev}
                 id={selected.slice(7)}
                 editable={editable}
-                saved={async (r) => {
-                  await refresh();
-                  await open(r.id, true);
-                  select(
-                    "source:" +
-                      r.work.sources.find(
-                        (s) =>
-                          !work.sources.some((old) => old.id === s.id) ||
-                          s.id === selected.slice(7),
-                      )?.id,
-                  );
-                }}
+                busy={busy}
+                onSave={saveSource}
               />
             ) : (
               <Details
@@ -520,6 +538,13 @@ export default function Studio() {
               <MemoryPanel
                 key={session.id}
                 session={session}
+                roleName={
+                  (
+                    work.characters.find((c) => c.id === session.characterId) ??
+                    work.characters[0]
+                  ).name
+                }
+                fresh={fresh}
                 onChange={(s) => {
                   ++generation.current;
                   show(s);

@@ -37,6 +37,9 @@ export default function Details({
   const role =
     work.characters.find((c) => selected === "role:" + c.id) ??
     work.characters[0];
+  const [newRoleId] = useState(
+    () => "role_" + crypto.randomUUID().slice(0, 8),
+  );
   const [visibleTo, setVisibleTo] = useState(lore?.visibleTo);
   const [name, setName] = useState(
     page?.title ?? lore?.title ?? (creating ? "" : role.name),
@@ -85,30 +88,35 @@ export default function Details({
   } else {
     edit = {
       op: "putCharacter",
-      characterId: creating
-        ? "role_" + crypto.randomUUID().slice(0, 8)
-        : role.id,
+      characterId: creating ? newRoleId : role.id,
       character: { name, persona },
       opening,
     };
-    changed =
-      creating ||
-      name !== role.name ||
-      persona !== role.persona ||
-      opening !== role.opening;
+    changed = creating
+      ? Boolean(name.trim() && persona.trim() && opening.trim())
+      : name !== role.name ||
+        persona !== role.persona ||
+        opening !== role.opening;
   }
   const heading = page
     ? pageKind(page.layout) + "页"
     : lore
       ? "世界书"
-      : "角色与开场";
+      : creating
+        ? "新增角色"
+        : "角色与开场";
 
   return (
     <form
       className="details"
       onSubmit={(e) => {
         e.preventDefault();
-        save("编辑" + (page || lore ? "「" + name + "」" : "角色与开场"), edit);
+        save(
+          page || lore
+            ? "编辑「" + name + "」"
+            : (creating ? "新增角色「" : "编辑角色「") + name + "」",
+          edit,
+        );
       }}
     >
       <div className="details-head">

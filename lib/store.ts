@@ -370,15 +370,25 @@ export function openStore(path: string) {
       history.append(old);
       let index = 0;
       for (const turn of old.turns) {
-        index =
-          old.messages.findIndex(
-            (m, i) =>
-              i >= index && m.role === "user" && m.content === turn.input,
-          ) + 1;
-        history.trace(
-          { ...old, turns: [turn], messages: old.messages.slice(0, index + 1) },
-          0,
+        const found = old.messages.findIndex(
+          (m, i) =>
+            i >= index && m.role === "user" && m.content === turn.input,
         );
+        if (found >= 0) {
+          const replyIndex =
+            old.messages[found + 1]?.role === "assistant" ? found + 1 : found;
+          index = replyIndex + 1;
+          history.trace(
+            {
+              ...old,
+              turns: [turn],
+              messages: old.messages.slice(0, replyIndex + 1),
+            },
+            0,
+          );
+        } else {
+          history.trace({ ...old, turns: [turn], messages: [] }, 0);
+        }
       }
       db.prepare("UPDATE sessions SET content=? WHERE id=?").run(
         JSON.stringify({ ...old, messages: [], turns: [] }),
@@ -409,13 +419,14 @@ export function openStore(path: string) {
     }
   });
   return {
-    roleWork(revisionId: string, role: string) {
+    roleWork(revisionId: string, role?: string) {
       const { work } = revision(revisionId);
+      const roleId = role ?? work.characters[0].id;
       const lore = db
         .prepare(
           `SELECT j.value FROM json_each(?) j WHERE json_type(j.value,'$.visibleTo') IS NULL OR ? IN (SELECT value FROM json_each(j.value,'$.visibleTo'))`,
         )
-        .all(JSON.stringify(work.lore), role)
+        .all(JSON.stringify(work.lore), roleId)
         .map((row) => JSON.parse(String(row.value)) as Work["lore"][number]);
       return { ...work, lore };
     },

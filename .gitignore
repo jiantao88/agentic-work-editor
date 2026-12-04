@@ -10,5 +10,6 @@ build/
 !.env.example
 
 .local/
+.codegraph/
 *.tsbuildinfo
 .idea/

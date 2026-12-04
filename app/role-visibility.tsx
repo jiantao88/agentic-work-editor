@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { Work } from "../lib/domain";
 
 export default function RoleVisibility({
@@ -10,7 +9,7 @@ export default function RoleVisibility({
   selected?: string[];
   change: (ids?: string[]) => void;
 }) {
-  const [limited, setLimited] = useState(!!selected);
+  const limited = !!selected;
   return (
     <div className="role-visibility">
       <label>
@@ -19,7 +18,6 @@ export default function RoleVisibility({
           value={limited ? "some" : "all"}
           onChange={(e) => {
             const some = e.target.value === "some";
-            setLimited(some);
             change(some ? [roles[0].id] : undefined);
           }}
         >

@@ -181,10 +181,7 @@ export function privacyStore(
       ).run(session);
     });
     const checkpoint = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
-    if (checkpoint?.busy)
-      throw new Error(
-        "记录已删除；数据库正被其他进程读取，日志清理需等待其释放",
-      );
+    return { checkpointBusy: Boolean(checkpoint?.busy) };
   }
   return { remove };
 }
