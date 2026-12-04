@@ -16,6 +16,7 @@ const id = z.string().uuid();
 const input = z.string().trim().min(1).max(4000);
 const sessionArgs = { id, sequence: z.number().int().nonnegative() };
 const command = z.discriminatedUnion("type", [
+  z.object({type:z.literal("retrySource"), id, sourceId:z.string()}),
   z.object({type:z.literal("source"), id, sourceId:z.string()}),
   z.object({type:z.literal("saveSource"), id, sourceId:z.string().optional(), title:input.max(200), text:z.string().min(1).max(200000), visibleTo:z.array(z.string()).min(1).optional()}),
   z.object({ type: z.literal("create"), title: input.max(200) }),
@@ -76,7 +77,15 @@ async function execute(cmd: z.infer<typeof command>) {
   const db = store();
   switch (cmd.type) {
     case "source": return db.knowledge.detail(db.revision(cmd.id).work,cmd.sourceId);
-    case "saveSource": return db.saveSource(cmd.id,cmd.sourceId,cmd.title,cmd.text,cmd.visibleTo);
+    case "retrySource": {
+      const work=db.revision(cmd.id).work;
+      after(()=>db.knowledge.enrich(work,cmd.sourceId)); return {ok:true};
+    }
+    case "saveSource": {
+      const rev=db.saveSource(cmd.id,cmd.sourceId,cmd.title,cmd.text,cmd.visibleTo);
+      const id=cmd.sourceId ?? rev.work.sources.at(-1)!.id;
+      after(()=>db.knowledge.enrich(rev.work,id)); return rev;
+    }
     case "create":
       return db.create(cmd.title);
     case "open":
