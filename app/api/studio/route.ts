@@ -39,6 +39,8 @@ const command = z.discriminatedUnion("type", [
     ...sessionArgs,
     elementId: z.string(),
   }),
+  z.object({type:z.literal("forget"),...sessionArgs,target:z.discriminatedUnion("kind",[
+    z.object({kind:z.literal("turn"),message:z.number().int()}),z.object({kind:z.literal("memory"),id}),z.object({kind:z.literal("character")}),z.object({kind:z.literal("player")})])}),
   z.object({type:z.literal("memories"),...sessionArgs}),
   z.object({type:z.literal("pin"),...sessionArgs,message:z.number().int()}),
   z.object({type:z.literal("editMemory"),...sessionArgs,memoryId:id,text:input,enabled:z.boolean()}),
@@ -91,6 +93,13 @@ async function execute(cmd: z.infer<typeof command>) {
   const db = store();
   if("sequence" in cmd)db.memory.scope(cmd.id,await player());
   switch (cmd.type) {
+    case "forget":{
+      const current=db.session(cmd.id,cmd.sequence),id=await player();
+      db.privacy.remove(cmd.id,cmd.sequence,id,cmd.target);
+      if(cmd.target.kind==="player" || cmd.target.kind==="character")return db.start(current.revisionId,current.characterId,await player());
+      if(cmd.target.kind==="turn")after(()=>db.history.maintain(cmd.id));
+      return db.session(cmd.id,cmd.sequence+1);
+    }
     case "memories":case "pin":case "editMemory":{
       db.session(cmd.id,cmd.sequence);
       if(cmd.type==="pin")db.memory.pin(cmd.id,cmd.message);

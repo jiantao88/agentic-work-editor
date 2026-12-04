@@ -1,3 +1,4 @@
+import { privacyStore } from "./privacy";
 import { memoryStore } from "./memory";
 import { historyStore } from "./history";
 import { knowledgeStore } from "./knowledge";
@@ -59,6 +60,8 @@ export function openStore(path: string) {
   `);
   const memory = memoryStore(db,transaction);
   const history = historyStore(db);
+  const privacy=privacyStore(db,memory,transaction);
+  const epoch=(session:string)=>db.prepare("SELECT epoch FROM maintenance WHERE session=?").get(session)?.epoch;
   const knowledge = knowledgeStore(db);
   const columns = new Set(
     db
@@ -328,7 +331,7 @@ export function openStore(path: string) {
     }
   });
   return {
-    memory,history,knowledge,
+    epoch,privacy,memory,history,knowledge,
     saveSource: (baseId: string, sourceId: string | undefined, title: string, text: string, visibleTo?: string[]) => transaction(() => {
       const base = revision(baseId);
       if (latest(base.workId).id !== baseId) throw new Conflict("作品版本已更新");

@@ -19,6 +19,7 @@ function recallQuery(text:string){
   }catch{return ""}
 }
 export async function converse(db:StudioStore,work:Work,s:Session,input:string,model=complete){
+  const epoch=db.epoch(s.id);
   const retrieval=await retrieve(db,work,s,input+" "+(s.messages.filter(m=>m.role==="assistant").at(-1)?.content.slice(-240)??""));
   const extras:ContextExtras={...retrieval,summary:db.history.summary(s.id),budget:Number(process.env.CONTEXT_CHAR_BUDGET)||12000};
   const enabled=process.env.ACTIVE_RECALL!=="false" && s.messages.length>20;
@@ -44,5 +45,6 @@ export async function converse(db:StudioStore,work:Work,s:Session,input:string,m
   context.ledger.timings["模型"]=Math.round(performance.now()-start);
   s.messages.push({role:"user",content:input},{role:"assistant",content:reply.content});
   s.turns.push({input,recall,model:reply.model,sdkPrompt:reply.sdkPrompt,context,reply:reply.content});
+  if(epoch!==db.epoch(s.id))throw new Error("记忆已发生删除，请重新发送");
   return db.persist(s);
 }

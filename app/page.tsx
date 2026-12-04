@@ -425,7 +425,7 @@ export default function Studio() {
                 </p>
               )}
             </div>
-            <MemoryPanel key={session.id} session={session}/>
+            <MemoryPanel key={session.id} session={session} onChange={s=>{++generation.current;show(s)}}/>
             <Trace rev={rev} session={session} />
           </main>
 
