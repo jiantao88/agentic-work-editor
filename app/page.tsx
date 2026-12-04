@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Operation, Revision, Session } from "../lib/domain";
 import type { ProposalView } from "../lib/store";
+import { post } from "./request";
+import SourceEditor from "./source-editor";
 import Assistant from "./assistant";
 import Details from "./details";
 import { loreHint, pageKind, targetOf } from "./describe";
@@ -11,16 +13,6 @@ import Icon from "./icons";
 type Version = Omit<Revision, "work"> & { title: string };
 type Tab = "outline" | "play" | "assistant";
 
-async function post<T>(data: object): Promise<T> {
-  const res = await fetch("/api/studio", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  const result = await res.json();
-  if (!res.ok) throw new Error(result.error || "请求失败");
-  return result;
-}
 const message = (e: unknown) => (e instanceof Error ? e.message : "请求失败");
 
 export default function Studio() {
@@ -88,7 +80,7 @@ export default function Studio() {
       show(s);
       select((current) => {
         const exists =
-          current === "character" || r.work.characters.some(c => current === "role:" + c.id) ||
+          r.work.sources.some(s => current === "source:" + s.id) || current === "character" || r.work.characters.some(c => current === "role:" + c.id) ||
           r.work.pages.some((p) => current === "page:" + p.id) ||
           r.work.lore.some((l) => current === "lore:" + l.id);
         return keepSelection && exists ? current : "page:" + r.work.startPageId;
@@ -362,8 +354,10 @@ export default function Studio() {
               ) : (
                 <p className="none">还没有条目，可以让 AI 加一条。</p>
               )}
+              <h3>资料</h3><ul>{work.sources.map(s => item("source:"+s.id,s.title,s.visibleTo ? "指定角色" : "全员可见"))}
+                {editable && item("source:new","＋ 导入资料","粘贴或上传")}</ul>
             </nav>
-            <Details
+            {selected.startsWith("source:") ? <SourceEditor key={rev.id+selected} rev={rev} id={selected.slice(7)} editable={editable} saved={async r => { await refresh(); await open(r.id,true); select("source:"+r.work.sources.find(s => !work.sources.some(old => old.id === s.id) || s.id === selected.slice(7))?.id); }} /> : <Details
               key={rev.id + selected}
               work={work}
               selected={selected}
@@ -375,7 +369,7 @@ export default function Studio() {
                 setTab("assistant");
                 requestAnimationFrame(() => input.current?.focus());
               }}
-            />
+            />}
           </aside>
 
           <main className="play">

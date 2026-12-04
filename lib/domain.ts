@@ -67,6 +67,7 @@ const workSchema = z.object({
   pages: z.array(page).min(1),
   actions: z.array(action),
   lore: z.array(entry),
+  sources: z.array(z.object({id, title:label, hash:z.string().regex(/^[a-f0-9]{64}$/), visibleTo:visibility})),
 });
 export const operation = z.discriminatedUnion("op", [
   z.object({ op: z.literal("putPage"), page }),
@@ -137,6 +138,7 @@ export function upgradeWork<T>(raw: T): T {
   if (!work || typeof work !== "object") return raw;
   return {
     ...work,
+    sources: work.sources ?? [],
     characters: work.characters ?? [{ id: "lead", ...work.character, opening: work.opening }],
     pages: Array.isArray(work.pages) ? work.pages.map((p: Loose) => p?.layout === "chat" ? {characterId: work.characters?.[0]?.id ?? "lead", ...p} : upgradePage(p)) : work.pages,
     lore: Array.isArray(work.lore) ? work.lore.map(upgradeEntry) : work.lore,
@@ -170,7 +172,7 @@ export function validate(value: unknown): Work {
   const lead = work.characters[0];
   work.character = { name: lead.name, persona: lead.persona };
   work.opening = lead.opening;
-  for (const roleId of [...work.pages.flatMap(p => p.characterId ?? []), ...work.lore.flatMap(l => l.visibleTo ?? [])]) {
+  for (const roleId of [...work.pages.flatMap(p => p.characterId ?? []), ...[...work.lore,...work.sources].flatMap(l => l.visibleTo ?? [])]) {
     if (!work.characters.some(c => c.id === roleId)) throw new Error("找不到角色 " + roleId);
   }
   unique(work.pages, "页面");

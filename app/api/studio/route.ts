@@ -16,6 +16,8 @@ const id = z.string().uuid();
 const input = z.string().trim().min(1).max(4000);
 const sessionArgs = { id, sequence: z.number().int().nonnegative() };
 const command = z.discriminatedUnion("type", [
+  z.object({type:z.literal("source"), id, sourceId:z.string()}),
+  z.object({type:z.literal("saveSource"), id, sourceId:z.string().optional(), title:input.max(200), text:z.string().min(1).max(200000), visibleTo:z.array(z.string()).min(1).optional()}),
   z.object({ type: z.literal("create"), title: input.max(200) }),
   z.object({ type: z.literal("open"), id }),
   z.object({ type: z.literal("edit"), id, patch: patchSchema }),
@@ -73,6 +75,8 @@ function propose(base: string, selection: string, instruction: string) {
 async function execute(cmd: z.infer<typeof command>) {
   const db = store();
   switch (cmd.type) {
+    case "source": return db.knowledge.detail(db.revision(cmd.id).work,cmd.sourceId);
+    case "saveSource": return db.saveSource(cmd.id,cmd.sourceId,cmd.title,cmd.text,cmd.visibleTo);
     case "create":
       return db.create(cmd.title);
     case "open":

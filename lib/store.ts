@@ -1,3 +1,4 @@
+import { knowledgeStore } from "./knowledge";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -54,6 +55,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, base TEXT NOT NULL, patch TEXT NOT NULL, status TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, sequence INTEGER NOT NULL, content TEXT NOT NULL);
   `);
+  const knowledge = knowledgeStore(db);
   const columns = new Set(
     db
       .prepare("PRAGMA table_info(proposals)")
@@ -307,6 +309,15 @@ export function openStore(path: string) {
     }
   });
   return {
+    knowledge,
+    saveSource: (baseId: string, sourceId: string | undefined, title: string, text: string, visibleTo?: string[]) => transaction(() => {
+      const base = revision(baseId);
+      if (latest(base.workId).id !== baseId) throw new Conflict("作品版本已更新");
+      if (sourceId && !base.work.sources.some(s => s.id === sourceId)) throw new Error("资料不存在");
+      const ref = {id: sourceId ?? "s_" + randomUUID(), title, hash:knowledge.ingest(text), visibleTo};
+      const sources = sourceId ? base.work.sources.map(s => s.id === sourceId ? ref : s) : [...base.work.sources,ref];
+      return insert(base.workId,base.number+1,"保存资料「"+title+"」",{...base.work,sources});
+    }),
     list,
     revision,
     latest,
