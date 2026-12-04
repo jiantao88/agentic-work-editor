@@ -1,0 +1,69 @@
+{
+  "input": "老地方那份寄存凭据上，到底写着哪几个字？",
+  "calls": [
+    {
+      "model": "grok-4.7 · 256k · high · fast",
+      "output": "{\"recall\":\"老地方特殊凭据 黄铜罗盘暗语\"}",
+      "hadAnswer": false
+    },
+    {
+      "model": "grok-4.7 · 256k · high · fast",
+      "output": "柚青七号。刚下播有点困，但这几个字我记得。",
+      "hadAnswer": true
+    }
+  ],
+  "embedding": "https://api.siliconflow.cn/v1#BAAI/bge-m3",
+  "query": "老地方特殊凭据 黄铜罗盘暗语",
+  "results": [
+    {
+      "id": "message-2",
+      "text": "玩家：我们给黄铜罗盘起的暗语是柚青七号。",
+      "title": "先前的对话",
+      "kind": "旧对话",
+      "method": "文本＋向量",
+      "rank": 1
+    },
+    {
+      "id": "message-69",
+      "text": "角色：老地方寄存凭据上的字要看原件，这张的记录收好了。",
+      "title": "先前的对话",
+      "kind": "旧对话",
+      "method": "文本＋向量",
+      "rank": 2
+    },
+    {
+      "id": "message-67",
+      "text": "角色：老地方寄存凭据上的字要看原件，这张的记录收好了。",
+      "title": "先前的对话",
+      "kind": "旧对话",
+      "method": "文本＋向量",
+      "rank": 3
+    },
+    {
+      "id": "message-65",
+      "text": "角色：老地方寄存凭据上的字要看原件，这张的记录收好了。",
+      "title": "先前的对话",
+      "kind": "旧对话",
+      "method": "文本＋向量",
+      "rank": 4
+    }
+  ],
+  "timings": {
+    "向量化": 136,
+    "检索": 7,
+    "回忆检索": 411,
+    "模型": 26744
+  },
+  "retrievalMs": [
+    198,
+    145,
+    187,
+    118,
+    109,
+    291,
+    108
+  ],
+  "medianMs": 145,
+  "answered": true,
+  "recalled": true
+}

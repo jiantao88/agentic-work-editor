@@ -58,10 +58,12 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, base TEXT NOT NULL, patch TEXT NOT NULL, status TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, sequence INTEGER NOT NULL, content TEXT NOT NULL);
   `);
-  const memory = memoryStore(db,transaction);
+  const memory = memoryStore(db, transaction);
   const history = historyStore(db);
-  const privacy=privacyStore(db,memory,transaction);
-  const epoch=(session:string)=>db.prepare("SELECT epoch FROM maintenance WHERE session=?").get(session)?.epoch;
+  const privacy = privacyStore(db, memory, transaction);
+  const epoch = (session: string) =>
+    db.prepare("SELECT epoch FROM maintenance WHERE session=?").get(session)
+      ?.epoch;
   const knowledge = knowledgeStore(db);
   const columns = new Set(
     db
@@ -170,7 +172,9 @@ export function openStore(path: string) {
       result = patch && applyPatch(base.work, patch);
     } catch {}
     const applied = row.revision
-      ? db.prepare("SELECT number FROM revisions WHERE id=?").get(String(row.revision))
+      ? db
+          .prepare("SELECT number FROM revisions WHERE id=?")
+          .get(String(row.revision))
       : undefined;
     const selection = String(row.selection);
     return {
@@ -256,10 +260,19 @@ export function openStore(path: string) {
     });
   }
 
-  function start(revisionId: string, characterId?: string, player?:string, fresh=false) {
+  function start(
+    revisionId: string,
+    characterId?: string,
+    player?: string,
+    fresh = false,
+  ) {
     const { work } = revision(revisionId);
-    const startPage = characterId ? work.pages.find(p => p.layout === "chat" && p.characterId === characterId) : work.pages.find(p => p.id === work.startPageId);
-    const role = work.characters.find(c => c.id === startPage?.characterId);
+    const startPage = characterId
+      ? work.pages.find(
+          (p) => p.layout === "chat" && p.characterId === characterId,
+        )
+      : work.pages.find((p) => p.id === work.startPageId);
+    const role = work.characters.find((c) => c.id === startPage?.characterId);
     if (!role || !startPage) throw new Error("找不到角色私信页");
     const session: Session = {
       characterId: role.id,
@@ -271,46 +284,111 @@ export function openStore(path: string) {
       turns: [],
       sequence: 0,
     };
-    transaction(()=>{
-      memory.bind(session.id,player??memory.newPlayer(),revision(revisionId).workId,role.id,fresh);
+    transaction(() => {
+      memory.bind(
+        session.id,
+        player ?? memory.newPlayer(),
+        revision(revisionId).workId,
+        role.id,
+        fresh,
+      );
       history.append(session);
-      db.prepare("INSERT INTO sessions VALUES(?,0,?)").run(session.id, JSON.stringify({...session,messages:[],turns:[]}));
+      db.prepare("INSERT INTO sessions VALUES(?,0,?)").run(
+        session.id,
+        JSON.stringify({ ...session, messages: [], turns: [] }),
+      );
       db.prepare("INSERT INTO maintenance(session) VALUES(?)").run(session.id);
     });
     return session;
   }
-  function session(id: string, sequence: number): Session {
+  function sessionState(id: string, sequence: number) {
     const row = db.prepare("SELECT * FROM sessions WHERE id=?").get(id);
     if (!row) throw new Error("试玩会话不存在");
     if (row.sequence !== sequence)
       throw new Conflict("这局试玩已在别处继续，请从头再玩");
-    return {...JSON.parse(String(row.content)),messages:history.read(id),turns:history.traces(id)};
+    return JSON.parse(String(row.content)) as Session;
+  }
+  function session(id: string, sequence: number): Session {
+    return {
+      ...sessionState(id, sequence),
+      messages: history.read(id),
+      turns: history.traces(id),
+    };
+  }
+  function authorizeSession(id: string, sequence: number, player: string) {
+    const state = sessionState(id, sequence);
+    // Before anonymous identities existed the unguessable session ID was the access credential.
+    if (!db.prepare("SELECT 1 FROM owners WHERE session=?").get(id))
+      transaction(() => {
+        if (!db.prepare("SELECT 1 FROM owners WHERE session=?").get(id)) {
+          const rev = revision(state.revisionId);
+          memory.bind(
+            id,
+            player,
+            rev.workId,
+            state.characterId ?? rev.work.characters[0].id,
+            false,
+          );
+        }
+      });
+    memory.scope(id, player);
   }
   function persist(next: Session) {
-    return transaction(()=>{
-      const previous=next.sequence;
-      const updated={...next,sequence:previous+1};
-      const changed=db.prepare("UPDATE sessions SET sequence=?,content=? WHERE id=? AND sequence=?").run(updated.sequence,JSON.stringify({...updated,messages:[],turns:[]}),next.id,previous);
-      if(!changed.changes)throw new Conflict("这局试玩已在别处继续，请从头再玩");
+    return transaction(() => {
+      const previous = next.sequence;
+      const updated = { ...next, sequence: previous + 1 };
+      const changed = db
+        .prepare(
+          "UPDATE sessions SET sequence=?,content=? WHERE id=? AND sequence=?",
+        )
+        .run(
+          updated.sequence,
+          JSON.stringify({ ...updated, messages: [], turns: [] }),
+          next.id,
+          previous,
+        );
+      if (!changed.changes)
+        throw new Conflict("这局试玩已在别处继续，请从头再玩");
       history.append(updated);
-      const count=Number(db.prepare("SELECT count(*) n FROM diagnostics WHERE session=?").get(next.id)?.n);
-      history.trace(updated,count);
+      const count = Number(
+        db
+          .prepare("SELECT count(*) n FROM diagnostics WHERE session=?")
+          .get(next.id)?.n,
+      );
+      history.trace(updated, count);
       return updated;
     });
   }
-  transaction(()=>{
-    for(const row of db.prepare("SELECT * FROM sessions WHERE json_array_length(content,'$.messages')>0").all()){
-      const old:Session=JSON.parse(String(row.content));
+  transaction(() => {
+    for (const row of db
+      .prepare(
+        "SELECT * FROM sessions WHERE json_array_length(content,'$.messages')>0",
+      )
+      .all()) {
+      const old: Session = JSON.parse(String(row.content));
       old.characterId ??= revision(old.revisionId).work.characters[0].id;
       history.append(old);
-      let index=0;
-      for(const turn of old.turns){
-        index=old.messages.findIndex((m,i)=>i>=index && m.role==="user" && m.content===turn.input)+1;
-        history.trace({...old,turns:[turn],messages:old.messages.slice(0,index+1)},0);
+      let index = 0;
+      for (const turn of old.turns) {
+        index =
+          old.messages.findIndex(
+            (m, i) =>
+              i >= index && m.role === "user" && m.content === turn.input,
+          ) + 1;
+        history.trace(
+          { ...old, turns: [turn], messages: old.messages.slice(0, index + 1) },
+          0,
+        );
       }
-      db.prepare("UPDATE sessions SET content=? WHERE id=?").run(JSON.stringify({...old,messages:[],turns:[]}),old.id);
-      db.prepare("INSERT OR IGNORE INTO maintenance(session) VALUES(?)").run(old.id);
+      db.prepare("UPDATE sessions SET content=? WHERE id=?").run(
+        JSON.stringify({ ...old, messages: [], turns: [] }),
+        old.id,
+      );
+      db.prepare("INSERT OR IGNORE INTO maintenance(session) VALUES(?)").run(
+        old.id,
+      );
     }
+    knowledge.repair();
     if (list().length) return;
     let demo = insert(
       randomUUID(),
@@ -331,15 +409,51 @@ export function openStore(path: string) {
     }
   });
   return {
-    epoch,privacy,memory,history,knowledge,
-    saveSource: (baseId: string, sourceId: string | undefined, title: string, text: string, visibleTo?: string[]) => transaction(() => {
-      const base = revision(baseId);
-      if (latest(base.workId).id !== baseId) throw new Conflict("作品版本已更新");
-      if (sourceId && !base.work.sources.some(s => s.id === sourceId)) throw new Error("资料不存在");
-      const ref = {id: sourceId ?? "s_" + randomUUID(), title, hash:knowledge.ingest(text), visibleTo};
-      const sources = sourceId ? base.work.sources.map(s => s.id === sourceId ? ref : s) : [...base.work.sources,ref];
-      return insert(base.workId,base.number+1,"保存资料「"+title+"」",{...base.work,sources});
-    }),
+    roleWork(revisionId: string, role: string) {
+      const { work } = revision(revisionId);
+      const lore = db
+        .prepare(
+          `SELECT j.value FROM json_each(?) j WHERE json_type(j.value,'$.visibleTo') IS NULL OR ? IN (SELECT value FROM json_each(j.value,'$.visibleTo'))`,
+        )
+        .all(JSON.stringify(work.lore), role)
+        .map((row) => JSON.parse(String(row.value)) as Work["lore"][number]);
+      return { ...work, lore };
+    },
+    authorizeSession,
+    epoch,
+    privacy,
+    memory,
+    history,
+    knowledge,
+    saveSource: (
+      baseId: string,
+      sourceId: string | undefined,
+      title: string,
+      text: string,
+      visibleTo?: string[],
+    ) =>
+      transaction(() => {
+        const base = revision(baseId);
+        if (latest(base.workId).id !== baseId)
+          throw new Conflict("作品版本已更新");
+        if (sourceId && !base.work.sources.some((s) => s.id === sourceId))
+          throw new Error("资料不存在");
+        const ref = {
+          id: sourceId ?? "s_" + randomUUID(),
+          title,
+          hash: knowledge.ingest(text),
+          visibleTo,
+        };
+        const sources = sourceId
+          ? base.work.sources.map((s) => (s.id === sourceId ? ref : s))
+          : [...base.work.sources, ref];
+        return insert(
+          base.workId,
+          base.number + 1,
+          "保存资料「" + title + "」",
+          { ...base.work, sources },
+        );
+      }),
     list,
     revision,
     latest,

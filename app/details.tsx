@@ -1,4 +1,5 @@
 "use client";
+import RoleVisibility from "./role-visibility";
 import { useState } from "react";
 import type { Operation, Work } from "../lib/domain";
 import {
@@ -33,7 +34,9 @@ export default function Details({
   const page = work.pages.find((p) => selected === "page:" + p.id);
   const lore = work.lore.find((l) => selected === "lore:" + l.id);
   const creating = selected === "new-role";
-  const role = work.characters.find(c => selected === "role:" + c.id) ?? work.characters[0];
+  const role =
+    work.characters.find((c) => selected === "role:" + c.id) ??
+    work.characters[0];
   const [visibleTo, setVisibleTo] = useState(lore?.visibleTo);
   const [name, setName] = useState(
     page?.title ?? lore?.title ?? (creating ? "" : role.name),
@@ -62,9 +65,19 @@ export default function Details({
       depth: depth > 1 ? depth : undefined,
       flag: flag || undefined,
     };
-    edit = { op: "putLore", entry: { ...lore, visibleTo, title: name, text, condition } };
+    edit = {
+      op: "putLore",
+      entry: {
+        ...lore,
+        visibleTo: visibleTo ?? null,
+        title: name,
+        text,
+        condition,
+      },
+    };
     changed =
-      JSON.stringify(visibleTo) !== JSON.stringify(lore.visibleTo) || name !== lore.title ||
+      JSON.stringify(visibleTo) !== JSON.stringify(lore.visibleTo) ||
+      name !== lore.title ||
       text !== lore.text ||
       condition.keywords.join("、") !== lore.condition.keywords.join("、") ||
       depth !== (lore.condition.depth ?? 1) ||
@@ -72,12 +85,15 @@ export default function Details({
   } else {
     edit = {
       op: "putCharacter",
-      characterId: creating ? "role_" + crypto.randomUUID().slice(0,8) : role.id,
+      characterId: creating
+        ? "role_" + crypto.randomUUID().slice(0, 8)
+        : role.id,
       character: { name, persona },
       opening,
     };
     changed =
-      creating || name !== role.name ||
+      creating ||
+      name !== role.name ||
       persona !== role.persona ||
       opening !== role.opening;
   }
@@ -114,7 +130,10 @@ export default function Details({
         {page?.layout === "scene" && (
           <label>
             背景图
-            <select value={backdrop} onChange={(e) => setBackdrop(e.target.value)}>
+            <select
+              value={backdrop}
+              onChange={(e) => setBackdrop(e.target.value)}
+            >
               {[...new Set([backdrop, ...backdrops])].map((b) => (
                 <option key={b} value={b}>
                   {b.replace(/^\/art\//, "")}
@@ -154,13 +173,11 @@ export default function Details({
         )}
         {lore && (
           <>
-            <label>
-              哪些角色知道
-              <select multiple value={visibleTo ?? ["*"]} onChange={e => {
-                const ids = Array.from(e.target.selectedOptions, o => o.value);
-                setVisibleTo(ids.includes("*") || !ids.length ? undefined : ids);
-              }}><option value="*">全员</option>{work.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-            </label>
+            <RoleVisibility
+              roles={work.characters}
+              selected={visibleTo}
+              change={setVisibleTo}
+            />
             <label>
               设定内容
               <textarea

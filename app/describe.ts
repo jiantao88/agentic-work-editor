@@ -9,7 +9,13 @@ export const pageKind = (layout: string) =>
 export function targetOf(work: Work, selection: string) {
   const page = work.pages.find((p) => selection === "page:" + p.id);
   const lore = work.lore.find((l) => selection === "lore:" + l.id);
-  return page?.title ?? lore?.title ?? "角色与开场";
+  return (
+    page?.title ??
+    lore?.title ??
+    work.sources.find((s) => selection === "source:" + s.id)?.title ??
+    work.characters.find((c) => selection === "role:" + c.id)?.name ??
+    "角色与开场"
+  );
 }
 
 const keywordList = (condition: Condition) =>
@@ -108,7 +114,11 @@ function elementChange(
   return parts.join("，") || now + "没有变化";
 }
 
-export function describeOperation(base: Work, result: Work | undefined, op: Operation) {
+export function describeOperation(
+  base: Work,
+  result: Work | undefined,
+  op: Operation,
+) {
   const after = result ?? base;
   switch (op.op) {
     case "putPage": {
@@ -123,9 +133,7 @@ export function describeOperation(base: Work, result: Work | undefined, op: Oper
         (r) => !before?.regions?.some((x) => x.id === r.id),
       );
       if (added.length)
-        details.push(
-          "可点区域：" + added.map((r) => r.label).join("、"),
-        );
+        details.push("可点区域：" + added.map((r) => r.label).join("、"));
       for (const e of op.page.elements) {
         const prev = before?.elements.find((x) => x.id === e.id);
         if (!prev || JSON.stringify(prev) !== JSON.stringify(e))
@@ -153,8 +161,7 @@ export function describeOperation(base: Work, result: Work | undefined, op: Oper
     case "putAction": {
       const before = base.actions.find((a) => a.id === op.action.id);
       return {
-        title:
-          (before ? "修改动作「" : "新增动作「") + op.action.label + "」",
+        title: (before ? "修改动作「" : "新增动作「") + op.action.label + "」",
         details: ["效果：" + actionText(after, op.action.id)],
       };
     }
@@ -163,16 +170,34 @@ export function describeOperation(base: Work, result: Work | undefined, op: Oper
       return {
         title:
           (before ? "修改世界书「" : "新增世界书「") + op.entry.title + "」",
-        details: [conditionText(after, op.entry.condition), op.entry.text],
+        details: [
+          conditionText(after, op.entry.condition),
+          op.entry.text,
+          "可见角色：" +
+            (after.lore
+              .find((l) => l.id === op.entry.id)
+              ?.visibleTo?.map(
+                (id) => after.characters.find((c) => c.id === id)?.name ?? id,
+              )
+              .join("、") ?? "全员"),
+        ],
       };
     }
     case "putCharacter": {
+      const role = base.characters.find(
+        (c) => c.id === (op.characterId ?? base.characters[0].id),
+      );
+      if (!role)
+        return {
+          title: "新增角色「" + op.character.name + "」",
+          details: [op.character.persona, op.opening],
+        };
       const details: string[] = [];
-      if (op.character.name !== base.character.name)
+      if (op.character.name !== role.name)
         details.push("角色名改为「" + op.character.name + "」");
-      if (op.character.persona !== base.character.persona)
+      if (op.character.persona !== role.persona)
         details.push("人设：" + op.character.persona);
-      if (op.opening !== base.opening) details.push("开场白：" + op.opening);
+      if (op.opening !== role.opening) details.push("开场白：" + op.opening);
       return {
         title: "修改角色与开场",
         details: details.length ? details : ["内容没有变化"],

@@ -1172,3 +1172,25 @@ fieldset:disabled select {
     transition: none !important;
   }
 }
+
+.play .pane-head { flex-wrap: wrap; gap: 8px; }
+.play .pane-head select { width: auto; max-width: 140px; }
+.fresh-choice, .memory-panel label:has([type=checkbox]) { display:flex; align-items:center; gap:5px; }
+.fresh-choice input, .memory-panel input[type=checkbox] { width:auto; }
+.play-notes { min-width:0; }
+.memory-panel { margin:12px 18px; padding:10px 0; border-block:1px solid var(--line); }
+.memory-panel summary, .ledger summary { cursor:pointer; }
+.memory-panel form { padding-block:12px; border-bottom:1px solid var(--line); }
+.memory-panel textarea { display:block; min-height:55px; margin:6px 0; }
+.memory-panel small, .ledger small, .details details small { display:block; color:var(--sub); overflow-wrap:anywhere; }
+.memory-panel label, .memory-panel > p, .privacy-actions { margin-block:10px; }
+.privacy-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.ledger { margin:10px 0; padding:10px; background:var(--side); border-radius:6px; overflow-wrap:anywhere; }
+.ledger p,.ledger details,.ledger small { margin-block:6px; }
+.ledger pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.budget-bar { display:flex; height:7px; margin:7px 0; border-radius:4px; overflow:hidden; background:var(--line); }
+.role-visibility label:has(input) { display:flex; align-items:center; gap:6px; margin-top:4px; }
+.role-visibility input { width:auto; }
+.msg .message-text { color:inherit; font:inherit; line-height:inherit; text-align:left; background:transparent; border:0; padding:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.message-actions { display:flex; gap:6px; align-items:center; margin-top:6px; }
+.message-actions button { font-size:12px; padding:2px 6px; }

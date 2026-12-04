@@ -31,17 +31,37 @@ export default function Player({
   perform: (e: Element) => void;
   chat: (input: string) => Promise<boolean>;
 }) {
-  const [recalling,setRecalling]=useState(false);
-  useEffect(()=>{
-    if(!busy){setRecalling(false);return}
-    let active=true;
-    const timer=setInterval(()=>post<{recalling:boolean}>({type:"playStatus",id:session.id,sequence:session.sequence}).then(r=>active && setRecalling(r.recalling)).catch(()=>{}),1500);
-    return ()=>{active=false;clearInterval(timer)};
-  },[busy,session.id,session.sequence]);
+  const [chosen, setChosen] = useState<number>();
+  const [pinStatus, setPinStatus] = useState("");
+  const [recalling, setRecalling] = useState(false);
+  useEffect(() => {
+    if (!busy) {
+      setRecalling(false);
+      return;
+    }
+    let active = true;
+    const timer = setInterval(
+      () =>
+        post<{ recalling: boolean }>({
+          type: "playStatus",
+          id: session.id,
+          sequence: session.sequence,
+        })
+          .then((r) => active && setRecalling(r.recalling))
+          .catch(() => {}),
+      1500,
+    );
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [busy, session.id, session.sequence]);
   const [input, setInput] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const { work } = rev;
-  const role = work.characters.find(c => c.id === session.characterId) ?? work.characters[0];
+  const role =
+    work.characters.find((c) => c.id === session.characterId) ??
+    work.characters[0];
   const page = work.pages.find((p) => p.id === session.pageId)!;
   const last = session.messages.at(-1);
   useEffect(() => {
@@ -71,14 +91,61 @@ export default function Player({
             </div>
           </header>
           <div className="messages" ref={end}>
-            {session.messages.map((m, i) => (
-              <p className={"msg " + m.role} key={i}>
-                {m.content}
-              </p>
-            ))}
+            {session.messages.map((m, i) =>
+              m.role === "event" ? (
+                <p className="msg event" key={m.id ?? i}>
+                  {m.content}
+                </p>
+              ) : (
+                <div className={"msg " + m.role} key={m.id ?? i}>
+                  <button
+                    className="message-text"
+                    aria-expanded={chosen === m.id}
+                    title="消息操作"
+                    onClick={() => {
+                      setChosen(chosen === m.id ? undefined : m.id);
+                      setPinStatus("");
+                    }}
+                  >
+                    {m.content}
+                  </button>
+                  {chosen === m.id && (
+                    <div className="message-actions">
+                      <button
+                        disabled={busy}
+                        onClick={async () => {
+                          try {
+                            await post({
+                              type: "pin",
+                              id: session.id,
+                              sequence: session.sequence,
+                              message: m.id,
+                            });
+                            setPinStatus("已钉住");
+                          } catch (e) {
+                            setPinStatus(String(e));
+                          }
+                        }}
+                      >
+                        记住这句
+                      </button>
+                      <small role="status">{pinStatus}</small>
+                    </div>
+                  )}
+                </div>
+              ),
+            )}
             {busy && (
               <p className="msg assistant typing" aria-label="对方正在输入">
-                {recalling ? "她在回想…" : <><i /><i /><i /></>}
+                {recalling ? (
+                  "她在回想…"
+                ) : (
+                  <>
+                    <i />
+                    <i />
+                    <i />
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -185,7 +252,8 @@ function useBackdrop(src: string | undefined) {
     let live = true;
     const img = new Image();
     const done = (box?: Box) => live && setImage({ src, box });
-    img.onload = () => done({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onload = () =>
+      done({ width: img.naturalWidth, height: img.naturalHeight });
     img.onerror = () => done();
     img.src = src;
     return () => {
@@ -217,7 +285,8 @@ function Scene({
       className="scene"
       role="img"
       aria-label={
-        page.title + (regions.length ? "，有" + regions.map((r) => r.label).join("、") : "")
+        page.title +
+        (regions.length ? "，有" + regions.map((r) => r.label).join("、") : "")
       }
       style={{
         backgroundImage: "url(" + page.backdrop + ")",
@@ -237,7 +306,9 @@ function Scene({
               key={e.id}
               className={spot.end ? "spot end" : "spot"}
               style={{ left: spot.left, top: spot.top }}
-              title={spot.clipped ? region.label + "在画面外，已移到边缘" : undefined}
+              title={
+                spot.clipped ? region.label + "在画面外，已移到边缘" : undefined
+              }
               disabled={busy}
               onClick={() => perform(e)}
             >
@@ -252,13 +323,16 @@ function Scene({
 
 export function Trace({ rev, session }: { rev: Revision; session: Session }) {
   const { work } = rev;
-  const role = work.characters.find(c => c.id === session.characterId) ?? work.characters[0];
+  const role =
+    work.characters.find((c) => c.id === session.characterId) ??
+    work.characters[0];
   if (!session.turns.length)
     return (
       <section className="trace empty">
         <h2>AI 每轮读到的内容</h2>
         <p>
-          给{role.name}发一条私信后，这里会列出她回复时读到的人设、刚发生的动作和世界书，以及哪些世界书没有用上。
+          给{role.name}
+          发一条私信后，这里会列出她回复时读到的人设、刚发生的动作和世界书，以及哪些世界书没有用上。
         </p>
       </section>
     );
@@ -279,51 +353,144 @@ export function Trace({ rev, session }: { rev: Revision; session: Session }) {
             <summary>
               <span>第 {i + 1} 轮</span>「{turn.input}」
             </summary>
-            <dl>
-              <dt>世界书</dt>
-              <dd>
-                {turn.context.matches.length ? (
-                  <ul>
-                    {turn.context.matches.map((m) => {
-                      const entry = work.lore.find((l) => l.id === m.id);
+            {turn.redacted ? (
+              <p>已因用户删除而清除</p>
+            ) : (
+              <dl>
+                <dt>世界书</dt>
+                <dd>
+                  {turn.context.matches.length ? (
+                    <ul>
+                      {turn.context.matches.map((m) => {
+                        const entry = work.lore.find((l) => l.id === m.id);
+                        return (
+                          <li key={m.id} className={m.hit ? "hit" : "miss"}>
+                            <b>{m.hit ? "用上了" : "没用上"}</b>
+                            {m.title}
+                            {!m.hit && entry && (
+                              <span>
+                                {missReason(work, entry.condition, m)}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    "这个版本还没有世界书"
+                  )}
+                </dd>
+                <dt>已发生</dt>
+                <dd>
+                  {flags.length
+                    ? flags.map((f) => "「" + f + "」").join("、")
+                    : "还没有做过任何动作"}
+                </dd>
+                <dt>对话记录</dt>
+                <dd>
+                  带上了最近 {history} 条消息和场景事件
+                  {omitted > 0 && `，更早的 ${omitted} 条可按需检索`}
+                </dd>
+                <dt>模型</dt>
+                <dd>{turn.model}</dd>
+              </dl>
+            )}
+            {turn.context.ledger && (
+              <div className="ledger">
+                <b>
+                  上下文用量 ·{" "}
+                  {Object.values(turn.context.ledger.usage).reduce(
+                    (a, b) => a + b,
+                    0,
+                  )}{" "}
+                  / {turn.context.ledger.budget} 字
+                </b>
+                <div className="budget-bar">
+                  {Object.entries(turn.context.ledger.usage).map(
+                    ([key, n], i) => (
+                      <i
+                        key={key}
+                        title={key + " " + n + " 字"}
+                        style={{
+                          width: (100 * n) / turn.context.ledger.budget + "%",
+                          background: [
+                            "#444038",
+                            "#876344",
+                            "#a39074",
+                            "#7e9589",
+                            "#688477",
+                            "#526d80",
+                            "#73879a",
+                          ][i],
+                        }}
+                      />
+                    ),
+                  )}
+                </div>
+                <small>
+                  {Object.entries(turn.context.ledger.usage)
+                    .map(([k, v]) => k + " " + v)
+                    .join(" · ")}
+                </small>
+                {!turn.redacted && (
+                  <>
+                    <p>
+                      按角色可见范围排除 {turn.context.ledger.excluded}{" "}
+                      个资料片段
+                    </p>
+                    {[
+                      ["已采用", turn.context.ledger.included],
+                      ["超出预算", turn.context.ledger.dropped],
+                    ].map(([label, items]) => {
+                      const list = items as typeof turn.context.ledger.included;
                       return (
-                        <li key={m.id} className={m.hit ? "hit" : "miss"}>
-                          <b>{m.hit ? "用上了" : "没用上"}</b>
-                          {m.title}
-                          {!m.hit && entry && (
-                            <span>
-                              {missReason(work, entry.condition, m)}
-                            </span>
-                          )}
-                        </li>
+                        list.length > 0 && (
+                          <details key={String(label)}>
+                            <summary>
+                              {String(label)} · {list.length}
+                            </summary>
+                            {list.map((v) => (
+                              <p key={v.kind + v.id}>
+                                <b>{v.title}</b> · {v.kind} · {v.method} · 第{" "}
+                                {v.rank} 名<br />
+                                {v.text}
+                              </p>
+                            ))}
+                          </details>
+                        )
                       );
                     })}
-                  </ul>
-                ) : (
-                  "这个版本还没有世界书"
+                    {turn.recall && (
+                      <details>
+                        <summary>主动回忆 · {turn.recall.query}</summary>
+                        {turn.recall.hits.map((h) => (
+                          <p key={h.id}>
+                            {h.title} · {h.method}
+                            <br />
+                            {h.text}
+                          </p>
+                        ))}
+                        <pre>{turn.recall.firstPrompt}</pre>
+                      </details>
+                    )}
+                    <small>
+                      {Object.entries(turn.context.ledger.timings)
+                        .map(([k, v]) => k + " " + v + " ms")
+                        .join(" · ")}
+                    </small>
+                  </>
                 )}
-              </dd>
-              <dt>已发生</dt>
-              <dd>
-                {flags.length
-                  ? flags.map((f) => "「" + f + "」").join("、")
-                  : "还没有做过任何动作"}
-              </dd>
-              <dt>对话记录</dt>
-              <dd>
-                带上了最近 {history} 条消息和场景事件
-                {omitted > 0 && `，更早的 ${omitted} 条没有发给模型`}
-              </dd>
-              <dt>模型</dt>
-              <dd>{turn.model}</dd>
-            </dl>
-            <details className="raw">
-              <summary>查看实际发给模型的原文</summary>
-              <pre>
-                {turn.sdkPrompt ||
-                  JSON.stringify(turn.context.messages, null, 2)}
-              </pre>
-            </details>
+              </div>
+            )}
+            {!turn.redacted && (
+              <details className="raw">
+                <summary>查看实际发给模型的原文</summary>
+                <pre>
+                  {turn.sdkPrompt ||
+                    JSON.stringify(turn.context.messages, null, 2)}
+                </pre>
+              </details>
+            )}
           </details>
         );
       })}

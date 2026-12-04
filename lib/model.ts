@@ -95,7 +95,7 @@ export async function generate(
       role: "system",
       content: [
         "你是互动作品编辑。根据作品、当前选中对象及指令，输出一个符合 schema 的 JSON 对象。",
-        "保留无关数据，只改指令涉及的对象。局部调整用 putElement 并复用原元素和动作 ID；putPage 会替换整个页面。新增场景需要往返入口。角色设定或开场白用 putCharacter。",
+        "保留无关数据，只改指令涉及的对象。局部调整用 putElement 并复用原元素和动作 ID；putPage 会替换整个页面。新增场景需要往返入口。角色设定或开场白用 putCharacter，并填写所选角色的 characterId。修改已有条目时保留 visibleTo；没有指定时维持已有的角色权限。",
         "页面 layout 为 chat（私信）或 scene（场景）。scene 必须有 backdrop（只能从 backdrops 里选）和 regions（可点区域，x、y 是在图片上的百分比位置）；hotspot 的 region 引用本页 regions 的 id。",
         "世界书 condition.keywords 中任一词出现在玩家最近 depth 句话里即触发（默认 1，即只看本轮）；flag 要引用动作设置的状态。中文文案。",
         JSON.stringify(z.toJSONSchema(patchSchema)),

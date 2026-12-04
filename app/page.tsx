@@ -28,7 +28,7 @@ export default function Studio() {
   const [applyErrors, setApplyErrors] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [fresh,setFresh]=useState(false);
+  const [fresh, setFresh] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
   const [newTitle, setNewTitle] = useState<string | null>(null);
@@ -82,7 +82,9 @@ export default function Studio() {
       show(s);
       select((current) => {
         const exists =
-          r.work.sources.some(s => current === "source:" + s.id) || current === "character" || r.work.characters.some(c => current === "role:" + c.id) ||
+          r.work.sources.some((s) => current === "source:" + s.id) ||
+          current === "character" ||
+          r.work.characters.some((c) => current === "role:" + c.id) ||
           r.work.pages.some((p) => current === "page:" + p.id) ||
           r.work.lore.some((l) => current === "lore:" + l.id);
         return keepSelection && exists ? current : "page:" + r.work.startPageId;
@@ -107,7 +109,8 @@ export default function Studio() {
     setPlaying(true);
     try {
       const next = await fn();
-      if (ticket === generation.current && sessionId.current === started) show(next);
+      if (ticket === generation.current && sessionId.current === started)
+        show(next);
       return ticket === generation.current;
     } catch (e) {
       setError(message(e));
@@ -166,7 +169,11 @@ export default function Studio() {
   function apply(p: ProposalView) {
     void run(async () => {
       try {
-        const r = await post<Revision>({ type: "decide", id: p.id, accept: true });
+        const r = await post<Revision>({
+          type: "decide",
+          id: p.id,
+          accept: true,
+        });
         setApplyErrors(({ [p.id]: _, ...rest }) => rest);
         await refresh();
         await open(r.id, true);
@@ -196,7 +203,12 @@ export default function Studio() {
     if (!rev || !editable || !draft.trim() || generating) return;
     const instruction = draft.trim();
     void run(async () => {
-      await post({ type: "propose", id: rev.id, selection: selected, instruction });
+      await post({
+        type: "propose",
+        id: rev.id,
+        selection: selected,
+        instruction,
+      });
       setDraft("");
       await loadProposals(rev.workId);
     });
@@ -228,7 +240,9 @@ export default function Studio() {
                 disabled={busy}
                 onChange={(e) =>
                   void run(async () => {
-                    await open(works.find((w) => w.workId === e.target.value)!.id);
+                    await open(
+                      works.find((w) => w.workId === e.target.value)!.id,
+                    );
                   })
                 }
               >
@@ -245,7 +259,9 @@ export default function Studio() {
               <select
                 value={rev.id}
                 disabled={busy}
-                onChange={(e) => void run(async () => void (await open(e.target.value, true)))}
+                onChange={(e) =>
+                  void run(async () => void (await open(e.target.value, true)))
+                }
               >
                 {history.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -274,7 +290,10 @@ export default function Studio() {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              const r = await post<Revision>({ type: "create", title: newTitle });
+              const r = await post<Revision>({
+                type: "create",
+                title: newTitle,
+              });
               await refresh();
               await open(r.id);
               setNewTitle(null);
@@ -313,13 +332,13 @@ export default function Studio() {
       )}
       {rev && !editable && latest && (
         <div className="strip old">
-          <p>
-            你在看 V{rev.number}，这是历史版本：可以试玩，不能修改。
-          </p>
+          <p>你在看 V{rev.number}，这是历史版本：可以试玩，不能修改。</p>
           <button
             className="link"
             disabled={busy}
-            onClick={() => void run(async () => void (await open(latest.id, true)))}
+            onClick={() =>
+              void run(async () => void (await open(latest.id, true)))
+            }
           >
             回到最新的 V{latest.number}
           </button>
@@ -332,7 +351,13 @@ export default function Studio() {
             <nav aria-label="作品目录">
               <h3>角色</h3>
               <ul>
-                {work.characters.map((c, i) => item(i ? "role:" + c.id : "character", c.name, "人设和开场白"))}
+                {work.characters.map((c, i) =>
+                  item(
+                    i ? "role:" + c.id : "character",
+                    c.name,
+                    "人设和开场白",
+                  ),
+                )}
                 {editable && item("new-role", "＋ 添加角色", "新建私信")}
               </ul>
               <h3>页面</h3>
@@ -356,22 +381,52 @@ export default function Studio() {
               ) : (
                 <p className="none">还没有条目，可以让 AI 加一条。</p>
               )}
-              <h3>资料</h3><ul>{work.sources.map(s => item("source:"+s.id,s.title,s.visibleTo ? "指定角色" : "全员可见"))}
-                {editable && item("source:new","＋ 导入资料","粘贴或上传")}</ul>
+              <h3>资料</h3>
+              <ul>
+                {work.sources.map((s) =>
+                  item(
+                    "source:" + s.id,
+                    s.title,
+                    s.visibleTo ? "指定角色" : "全员可见",
+                  ),
+                )}
+                {editable && item("source:new", "＋ 导入资料", "粘贴或上传")}
+              </ul>
             </nav>
-            {selected.startsWith("source:") ? <SourceEditor key={rev.id+selected} rev={rev} id={selected.slice(7)} editable={editable} saved={async r => { await refresh(); await open(r.id,true); select("source:"+r.work.sources.find(s => !work.sources.some(old => old.id === s.id) || s.id === selected.slice(7))?.id); }} /> : <Details
-              key={rev.id + selected}
-              work={work}
-              selected={selected}
-              backdrops={backdrops}
-              editable={editable}
-              busy={busy}
-              save={save}
-              ask={() => {
-                setTab("assistant");
-                requestAnimationFrame(() => input.current?.focus());
-              }}
-            />}
+            {selected.startsWith("source:") ? (
+              <SourceEditor
+                key={rev.id + selected}
+                rev={rev}
+                id={selected.slice(7)}
+                editable={editable}
+                saved={async (r) => {
+                  await refresh();
+                  await open(r.id, true);
+                  select(
+                    "source:" +
+                      r.work.sources.find(
+                        (s) =>
+                          !work.sources.some((old) => old.id === s.id) ||
+                          s.id === selected.slice(7),
+                      )?.id,
+                  );
+                }}
+              />
+            ) : (
+              <Details
+                key={rev.id + selected}
+                work={work}
+                selected={selected}
+                backdrops={backdrops}
+                editable={editable}
+                busy={busy}
+                save={save}
+                ask={() => {
+                  setTab("assistant");
+                  requestAnimationFrame(() => input.current?.focus());
+                }}
+              />
+            )}
           </aside>
 
           <main className="play">
@@ -379,13 +434,49 @@ export default function Studio() {
               <h2>
                 试玩 <span>V{rev.number}</span>
               </h2>
-              <label><input type="checkbox" checked={fresh} onChange={e=>setFresh(e.target.checked)}/> 新局独立记忆</label>
-              {work.characters.length > 1 && <select aria-label="试玩角色" disabled={playing} value={session.characterId} onChange={e => void play(() => post<Session>({type:"start", id:rev.id, fresh,characterId:e.target.value}))}>{work.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+              <label className="fresh-choice">
+                <input
+                  type="checkbox"
+                  checked={fresh}
+                  onChange={(e) => setFresh(e.target.checked)}
+                />{" "}
+                新局独立记忆
+              </label>
+              {work.characters.length > 1 && (
+                <select
+                  aria-label="试玩角色"
+                  disabled={playing}
+                  value={session.characterId}
+                  onChange={(e) =>
+                    void play(() =>
+                      post<Session>({
+                        type: "start",
+                        id: rev.id,
+                        fresh,
+                        characterId: e.target.value,
+                      }),
+                    )
+                  }
+                >
+                  {work.characters.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 className="link"
                 disabled={playing}
                 onClick={() =>
-                  void play(() => post<Session>({ type: "start", id: rev.id, fresh,characterId: session.characterId }))
+                  void play(() =>
+                    post<Session>({
+                      type: "start",
+                      id: rev.id,
+                      fresh,
+                      characterId: session.characterId,
+                    }),
+                  )
                 }
               >
                 <Icon name="restart" />
@@ -425,8 +516,17 @@ export default function Studio() {
                 </p>
               )}
             </div>
-            <MemoryPanel key={session.id} session={session} onChange={s=>{++generation.current;show(s)}}/>
-            <Trace rev={rev} session={session} />
+            <div className="play-notes">
+              <MemoryPanel
+                key={session.id}
+                session={session}
+                onChange={(s) => {
+                  ++generation.current;
+                  show(s);
+                }}
+              />
+              <Trace rev={rev} session={session} />
+            </div>
           </main>
 
           <Assistant
@@ -467,7 +567,9 @@ export default function Studio() {
               onClick={() => setTab(id)}
             >
               {title}
-              {id === "assistant" && waiting && <i aria-label="有待确认的修改" />}
+              {id === "assistant" && waiting && (
+                <i aria-label="有待确认的修改" />
+              )}
             </button>
           ))}
         </nav>

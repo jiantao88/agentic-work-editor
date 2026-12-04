@@ -9,7 +9,9 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
-    "verify": "next typegen && tsc --noEmit && tsx --test scripts/verify.test.ts",
+    "verify": "next typegen && tsc --noEmit && tsx --test scripts/*.test.ts",
+    "demo:knowledge": "node --env-file-if-exists=.env.local --import tsx scripts/knowledge-demo.ts",
+    "experiment:recall": "node --env-file-if-exists=.env.local --import tsx scripts/recall-experiment.ts",
     "cursor:login": "node scripts/cursor-login.mjs"
   },
   "dependencies": {

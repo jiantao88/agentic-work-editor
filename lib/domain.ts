@@ -67,14 +67,29 @@ const workSchema = z.object({
   pages: z.array(page).min(1),
   actions: z.array(action),
   lore: z.array(entry),
-  sources: z.array(z.object({id, title:label, hash:z.string().regex(/^[a-f0-9]{64}$/), visibleTo:visibility})),
+  sources: z.array(
+    z.object({
+      id,
+      title: label,
+      hash: z.string().regex(/^[a-f0-9]{64}$/),
+      visibleTo: visibility,
+    }),
+  ),
 });
 export const operation = z.discriminatedUnion("op", [
   z.object({ op: z.literal("putPage"), page }),
   z.object({ op: z.literal("putElement"), pageId: id, element }),
   z.object({ op: z.literal("putAction"), action }),
-  z.object({ op: z.literal("putLore"), entry }),
-  z.object({ op: z.literal("putCharacter"), characterId: id.optional(), character, opening: body }),
+  z.object({
+    op: z.literal("putLore"),
+    entry: entry.extend({ visibleTo: visibility.nullable() }),
+  }),
+  z.object({
+    op: z.literal("putCharacter"),
+    characterId: id.optional(),
+    character,
+    opening: body,
+  }),
 ]);
 export const patchSchema = z.object({
   summary: label,
@@ -92,7 +107,11 @@ export type Revision = {
   label: string;
   work: Work;
 };
-export type Message = { id?:number; role: "user" | "assistant" | "event"; content: string };
+export type Message = {
+  id?: number;
+  role: "user" | "assistant" | "event";
+  content: string;
+};
 export type Context = ReturnType<typeof buildContext>;
 export type Session = {
   id: string;
@@ -104,8 +123,13 @@ export type Session = {
   turns: {
     input: string;
     model: string;
-    redacted?:boolean;
-    recall?:{query:string;hits:Evidence[];firstPrompt:string;firstModel:string};
+    redacted?: boolean;
+    recall?: {
+      query: string;
+      hits: Evidence[];
+      firstPrompt: string;
+      firstModel: string;
+    };
     sdkPrompt?: string;
     context: Context;
     reply: string;
@@ -141,8 +165,20 @@ export function upgradeWork<T>(raw: T): T {
   return {
     ...work,
     sources: work.sources ?? [],
-    characters: work.characters ?? [{ id: "lead", ...work.character, opening: work.opening }],
-    pages: Array.isArray(work.pages) ? work.pages.map((p: Loose) => p?.layout === "chat" ? {characterId: work.characters?.[0]?.id ?? "lead", ...p} : upgradePage(p)) : work.pages,
+    characters: work.characters ?? [
+      { id: "lead", ...work.character, opening: work.opening },
+    ],
+    pages: Array.isArray(work.pages)
+      ? work.pages.map((p: Loose) =>
+          p?.layout === "chat"
+            ? {
+                ...p,
+                characterId:
+                  p.characterId ?? work.characters?.[0]?.id ?? "lead",
+              }
+            : upgradePage(p),
+        )
+      : work.pages,
     lore: Array.isArray(work.lore) ? work.lore.map(upgradeEntry) : work.lore,
   } as T;
 }
@@ -174,8 +210,12 @@ export function validate(value: unknown): Work {
   const lead = work.characters[0];
   work.character = { name: lead.name, persona: lead.persona };
   work.opening = lead.opening;
-  for (const roleId of [...work.pages.flatMap(p => p.characterId ?? []), ...[...work.lore,...work.sources].flatMap(l => l.visibleTo ?? [])]) {
-    if (!work.characters.some(c => c.id === roleId)) throw new Error("找不到角色 " + roleId);
+  for (const roleId of [
+    ...work.pages.flatMap((p) => p.characterId ?? []),
+    ...[...work.lore, ...work.sources].flatMap((l) => l.visibleTo ?? []),
+  ]) {
+    if (!work.characters.some((c) => c.id === roleId))
+      throw new Error("找不到角色 " + roleId);
   }
   unique(work.pages, "页面");
   unique(work.actions, "动作");
@@ -228,20 +268,43 @@ export function applyPatch(source: Work, proposal: Patch) {
   for (const edit of patchSchema.parse(upgradePatch(proposal)).operations) {
     switch (edit.op) {
       case "putPage":
-        put(next.pages, edit.page);
+        put(next.pages, {
+          ...edit.page,
+          characterId:
+            edit.page.characterId ??
+            (edit.page.layout === "chat"
+              ? next.pages.find((p) => p.id === edit.page.id)?.characterId
+              : undefined),
+        });
         break;
       case "putAction":
         put(next.actions, edit.action);
         break;
       case "putLore":
-        put(next.lore, edit.entry);
+        put(next.lore, {
+          ...edit.entry,
+          visibleTo:
+            edit.entry.visibleTo === undefined
+              ? next.lore.find((l) => l.id === edit.entry.id)?.visibleTo
+              : (edit.entry.visibleTo ?? undefined),
+        });
         break;
       case "putCharacter":
         const roleId = edit.characterId ?? next.characters[0].id;
-        if (!next.characters.some(c => c.id === roleId)) {
-          next.pages.push({ id: "dm_" + roleId, title: edit.character.name + "的私信", characterId: roleId, layout: "chat", elements: [] });
+        if (!next.characters.some((c) => c.id === roleId)) {
+          next.pages.push({
+            id: "dm_" + roleId,
+            title: edit.character.name + "的私信",
+            characterId: roleId,
+            layout: "chat",
+            elements: [],
+          });
         }
-        put(next.characters, { id: roleId, ...edit.character, opening: edit.opening });
+        put(next.characters, {
+          id: roleId,
+          ...edit.character,
+          opening: edit.opening,
+        });
         break;
       case "putElement": {
         const target = next.pages.find((p) => p.id === edit.pageId);
@@ -282,7 +345,13 @@ export function outsideSelection(work: Work, selection: string, patch: Patch) {
         break;
       }
       case "putCharacter":
-        if (selection !== "character") outside.add("角色与开场");
+        if (
+          selection !==
+          (op.characterId && op.characterId !== work.characters[0].id
+            ? "role:" + op.characterId
+            : "character")
+        )
+          outside.add("角色与开场");
     }
   }
   return [...outside];
@@ -300,8 +369,11 @@ export function applyElement(
   const next = structuredClone(current);
   for (const fx of a.effects) {
     if (fx.kind === "navigate") {
-      const dest = work.pages.find(p => p.id === fx.pageId);
-      if (dest?.characterId && dest.characterId !== (current.characterId ?? work.characters[0].id))
+      const dest = work.pages.find((p) => p.id === fx.pageId);
+      if (
+        dest?.characterId &&
+        dest.characterId !== (current.characterId ?? work.characters[0].id)
+      )
         throw new Error("请从试玩区切换对话角色");
       next.pageId = fx.pageId;
     }
@@ -312,21 +384,46 @@ export function applyElement(
   return next;
 }
 
-export type Evidence = {id:string;text:string;title:string;kind:string;method:string;rank:number};
-export type ContextExtras = { hits?:Evidence[]; summary?:string; memories?:Evidence[]; excluded?:number; budget?:number; instruction?:string; timings?:Record<string,number> };
-export function buildContext(work: Work, session: Session, input: string, extras:ContextExtras={}) {
+export type Evidence = {
+  id: string;
+  text: string;
+  title: string;
+  kind: string;
+  method: string;
+  rank: number;
+};
+export type ContextExtras = {
+  hits?: Evidence[];
+  summary?: string;
+  memories?: Evidence[];
+  excluded?: number;
+  budget?: number;
+  instruction?: string;
+  timings?: Record<string, number>;
+};
+export function buildContext(
+  work: Work,
+  session: Session,
+  input: string,
+  extras: ContextExtras = {},
+) {
   const said = [
     ...session.messages.filter((m) => m.role === "user").map((m) => m.content),
     input,
   ];
-  const role = work.characters.find(c => c.id === session.characterId) ?? work.characters[0];
-  const visibleLore = work.lore.filter(l => !l.visibleTo || l.visibleTo.includes(role.id));
+  const role =
+    work.characters.find((c) => c.id === session.characterId) ??
+    work.characters[0];
+  const visibleLore = work.lore.filter(
+    (l) => !l.visibleTo || l.visibleTo.includes(role.id),
+  );
   const matches = visibleLore.map((entry) => {
     const depth = entry.condition.depth ?? 1;
     const scanned = said.slice(-depth);
     const keyword =
-      entry.condition.keywords.find((k) => scanned.some((t) => t.includes(k))) ??
-      null;
+      entry.condition.keywords.find((k) =>
+        scanned.some((t) => t.includes(k)),
+      ) ?? null;
     const state =
       !entry.condition.flag || session.flags[entry.condition.flag] === true;
     return {
@@ -338,37 +435,137 @@ export function buildContext(work: Work, session: Session, input: string, extras
       state,
     };
   });
-  const budget=extras.budget ?? 12000;
-  const name=role.name;
-  const system=[role.persona,"用角色的口吻以简短中文私信回复。","对话里的“场景事件”是玩家在场景里做的动作，不是"+name+"做的。","当前状态 "+JSON.stringify(session.flags),extras.instruction].filter(Boolean).join("\n");
-  const usage:Record<string,number>={"必保":system.length+input.length,"规则":0,"最近对话":0,"摘要":0,"记忆":0,"旧对话":0,"资料":0};
-  let remaining=budget-usage["必保"];
-  if(remaining<0)throw new Error("本轮输入与角色设定超过上下文预算，请缩短输入");
-  const included:Evidence[]=[],dropped:Evidence[]=[];
-  const parts=[system];
-  function add(item:Evidence,section:string,cap:number){
-    const text="\n"+item.text;
-    if(text.length>remaining || usage[section]+text.length>cap){dropped.push(item);return false}
-    remaining-=text.length;usage[section]+=text.length;parts.push(text);included.push(item);return true;
+  const budget = extras.budget ?? 12000;
+  const name = role.name;
+  const system = [
+    role.persona,
+    "用角色的口吻以简短中文私信回复。",
+    "对话里的“场景事件”是玩家在场景里做的动作，不是" + name + "做的。",
+    "当前状态 " + JSON.stringify(session.flags),
+    extras.instruction,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const usage: Record<string, number> = {
+    必保: system.length + input.length,
+    规则: 0,
+    最近对话: 0,
+    摘要: 0,
+    记忆: 0,
+    旧对话: 0,
+    资料: 0,
+  };
+  let remaining = budget - usage["必保"];
+  if (remaining < 0)
+    throw new Error("本轮输入与角色设定超过上下文预算，请缩短输入");
+  const included: Evidence[] = [],
+    dropped: Evidence[] = [];
+  const parts = [system];
+  function add(item: Evidence, section: string, cap: number) {
+    const text = "\n" + item.text;
+    if (text.length > remaining || usage[section] + text.length > cap) {
+      dropped.push(item);
+      return false;
+    }
+    remaining -= text.length;
+    usage[section] += text.length;
+    parts.push(text);
+    included.push(item);
+    return true;
   }
-  visibleLore.forEach((r,i)=>{if(matches[i].hit)add({id:r.id,title:r.title,text:r.text,kind:"规则",method:"条件",rank:i+1},"规则",1500)});
-  const recent:{role:string;content:string}[]=[];
-  function takeRecent(m:Message){
-    const msg=m.role==="event"?{role:"system",content:"场景事件：玩家（不是"+name+"）刚刚做了一件事。界面上给玩家看的原文是：“"+m.content+"”"}:{role:m.role,content:m.content};
-    if(msg.content.length>remaining)return false;
-    recent.unshift(msg);remaining-=msg.content.length;usage["最近对话"]+=msg.content.length;return true;
+  visibleLore.forEach((r, i) => {
+    if (matches[i].hit)
+      matches[i].hit = add(
+        {
+          id: r.id,
+          title: r.title,
+          text: r.text,
+          kind: "规则",
+          method: "条件",
+          rank: i + 1,
+        },
+        "规则",
+        1500,
+      );
+  });
+  const pins = (extras.memories ?? []).filter((m) => m.kind === "钉住");
+  for (const m of pins)
+    if (!add(m, "记忆", 1000))
+      throw new Error("本轮无法容纳钉住的消息，请缩短输入或取消部分钉住");
+  const recent: { role: string; content: string }[] = [];
+  function takeRecent(m: Message, limit?: number) {
+    const msg =
+      m.role === "event"
+        ? {
+            role: "system",
+            content:
+              "场景事件：玩家（不是" +
+              name +
+              "）刚刚做了一件事。界面上给玩家看的原文是：“" +
+              m.content +
+              "”",
+          }
+        : { role: m.role, content: m.content };
+    if (limit !== undefined && msg.content.length > limit) {
+      if (limit < 2) throw new Error("本轮无法容纳最近对话，请缩短输入");
+      msg.content = msg.content.slice(0, limit - 1) + "…";
+    }
+    if (msg.content.length > remaining) return false;
+    recent.unshift(msg);
+    remaining -= msg.content.length;
+    usage["最近对话"] += msg.content.length;
+    return true;
   }
-  const history=session.messages.slice(-HISTORY_LIMIT).reverse();
-  let count=0;
-  while(count<Math.min(6,history.length) && takeRecent(history[count]))count++;
-  if(extras.summary)add({id:"summary",title:"剧情进展",text:"早前剧情："+extras.summary.slice(0,790),kind:"摘要",method:"滚动摘要",rank:1},"摘要",800);
-  while(count<history.length && takeRecent(history[count]))count++;
-  for(const m of extras.memories??[])add(m,"记忆",1000);
-  let retrieved=0;
-  for(const h of extras.hits??[]){
-    const item={...h,text:"["+h.kind+" · "+h.title+"] "+h.text};
-    if(add(item,h.kind,usage[h.kind]+3000-retrieved))retrieved+=item.text.length+1;
+  const history = session.messages.slice(-HISTORY_LIMIT).reverse();
+  let count = 0;
+  const guaranteed = Math.min(6, history.length);
+  while (count < guaranteed) {
+    takeRecent(history[count], Math.floor(remaining / (guaranteed - count)));
+    count++;
   }
-  return {matches,messages:[{role:"system",content:parts.join("")},...recent,{role:"user",content:input}],flags:{...session.flags},
-    omitted:session.messages.length-count, ledger:{budget,usage,included,dropped,excluded:extras.excluded??0,timings:extras.timings??{}}};
+  if (extras.summary)
+    add(
+      {
+        id: "summary",
+        title: "剧情进展",
+        text: "早前剧情：" + extras.summary.slice(0, 790),
+        kind: "摘要",
+        method: "滚动摘要",
+        rank: 1,
+      },
+      "摘要",
+      800,
+    );
+  while (count < history.length && takeRecent(history[count])) count++;
+  for (const m of extras.memories ?? [])
+    if (m.kind !== "钉住") add(m, "记忆", 1000);
+  let retrieved = 0;
+  for (const h of extras.hits ?? []) {
+    const item = { ...h, text: "[" + h.kind + " · " + h.title + "] " + h.text };
+    if (
+      h.kind === "旧对话" &&
+      history.slice(0, count).some((m) => h.id === "message-" + m.id)
+    )
+      continue;
+    if (add(item, h.kind, usage[h.kind] + 3000 - retrieved))
+      retrieved += item.text.length + 1;
+  }
+  return {
+    matches,
+    messages: [
+      { role: "system", content: parts.join("") },
+      ...recent,
+      { role: "user", content: input },
+    ],
+    flags: { ...session.flags },
+    omitted: session.messages.length - count,
+    ledger: {
+      budget,
+      usage,
+      included,
+      dropped,
+      excluded: extras.excluded ?? 0,
+      timings: extras.timings ?? {},
+    },
+  };
 }
