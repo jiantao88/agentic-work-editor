@@ -527,7 +527,8 @@ fieldset:disabled select {
 }
 .messages {
   flex: 1;
-  overflow: auto;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -535,6 +536,7 @@ fieldset:disabled select {
   background: #f6f4f0;
 }
 .msg {
+  flex: none;
   max-width: 80%;
   padding: 8px 12px;
   border-radius: 16px;
@@ -567,10 +569,14 @@ fieldset:disabled select {
 }
 .typing {
   display: flex;
+  flex-direction: row;
+  align-items: center;
   gap: 4px;
   padding: 12px 14px;
+  animation: rise 0.2s ease-out 0.12s backwards;
 }
 .typing i {
+  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -837,14 +843,14 @@ fieldset:disabled select {
 }
 
 /* assistant */
-.assistant {
+.workspace > .assistant {
   display: flex;
   flex-direction: column;
   background: var(--paper);
   border-left: 1px solid var(--line);
   overflow: hidden;
 }
-.assistant .pane-head {
+.workspace > .assistant .pane-head {
   border-bottom: 1px solid var(--line);
 }
 .thread {
@@ -1095,13 +1101,13 @@ fieldset:disabled select {
     height: 100%;
   }
   .outline,
-  .assistant {
+  .workspace > .assistant {
     border: 0;
   }
   .workspace[data-tab="outline"] .outline {
     display: block;
   }
-  .workspace[data-tab="assistant"] .assistant,
+  .workspace[data-tab="assistant"] > .assistant,
   .workspace[data-tab="play"] .play {
     display: flex;
     flex-direction: column;
@@ -1174,7 +1180,10 @@ fieldset:disabled select {
 }
 
 .play .pane-head { flex-wrap: wrap; gap: 8px; }
-.play .pane-head select { width: auto; max-width: 140px; }
+.role-picker { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.play .pane-head .role-picker select { appearance: none; cursor: pointer; width: auto; max-width: 140px; padding: 5px 30px 5px 10px; font-size: 13px; text-overflow: ellipsis; }
+.play .pane-head .role-picker select:disabled { cursor: default; opacity: 0.5; }
+.role-picker .icon { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
 .fresh-choice, .memory-panel label:has([type=checkbox]) { display:flex; align-items:center; gap:5px; }
 .fresh-choice input, .memory-panel input[type=checkbox] { width:auto; }
 .play-notes { min-width:0; }
@@ -1191,6 +1200,6 @@ fieldset:disabled select {
 .budget-bar { display:flex; height:7px; margin:7px 0; border-radius:4px; overflow:hidden; background:var(--line); }
 .role-visibility label:has(input) { display:flex; align-items:center; gap:6px; margin-top:4px; }
 .role-visibility input { width:auto; }
-.msg .message-text { color:inherit; font:inherit; line-height:inherit; text-align:left; background:transparent; border:0; padding:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.msg .message-text { display:block; width:100%; color:inherit; font:inherit; line-height:inherit; text-align:left; background:transparent; border:0; padding:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .message-actions { display:flex; gap:6px; align-items:center; margin-top:6px; }
 .message-actions button { font-size:12px; padding:2px 6px; }

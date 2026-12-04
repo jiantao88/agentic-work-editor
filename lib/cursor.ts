@@ -55,6 +55,7 @@ export async function cursorConfigured() {
 export async function cursorComplete(
   messages: { role: string; content: string }[],
 ) {
+  const start = performance.now();
   if (!(await cursorConfigured()))
     throw new Error(
       "Cursor SDK 待授权。请在 .env.local 设置 CURSOR_API_KEY，或完成 SDK 登录后重试。",
@@ -66,17 +67,20 @@ export async function cursorComplete(
     local: { fs: emptyFs(), settingSources: [] },
     tools: [],
   });
+  const bootMs = Math.round(performance.now() - start);
   // One fresh agent per turn: the revision-bound session supplies all story history.
   const prompt =
     "按下列对话消息的顺序和角色，完成最后一条用户请求。直接返回要求的正文。\n" +
     JSON.stringify(messages);
   try {
+    const waitStart = performance.now();
     const run = await agent.send(prompt);
     const timeout = setTimeout(() => {
       void run.cancel().catch(() => {});
     }, 120000);
     try {
       const result = await run.wait();
+      const waitMs = Math.round(performance.now() - waitStart);
       if (result.status !== "finished" || !result.result?.trim()) {
         const reason = result.error?.message ?? result.status;
         if (/api key|unauthenticated/i.test(reason))
@@ -91,6 +95,7 @@ export async function cursorComplete(
           echoed && echoed.length > 0 ? echoed : selection.params,
         ),
         sdkPrompt: prompt,
+        timings: { SDK启动: bootMs, 模型生成: waitMs },
       };
     } finally {
       clearTimeout(timeout);

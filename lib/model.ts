@@ -36,7 +36,12 @@ export async function modelStatus() {
 }
 export async function complete(
   messages: { role: string; content: string }[],
-): Promise<{ model: string; content: string; sdkPrompt?: string }> {
+): Promise<{
+  model: string;
+  content: string;
+  sdkPrompt?: string;
+  timings?: Record<string, number>;
+}> {
   if (providerName() === "cursor") {
     const { cursorComplete } = await import("./cursor");
     return cursorComplete(messages);

@@ -461,27 +461,30 @@ export default function Studio() {
                 新局独立记忆
               </label>
               {work.characters.length > 1 && (
-                <select
-                  aria-label="试玩角色"
-                  disabled={playing}
-                  value={session.characterId}
-                  onChange={(e) =>
-                    void play(() =>
-                      post<Session>({
-                        type: "start",
-                        id: rev.id,
-                        fresh,
-                        characterId: e.target.value,
-                      }),
-                    )
-                  }
-                >
-                  {work.characters.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <span className="role-picker">
+                  <select
+                    aria-label="试玩角色"
+                    disabled={playing}
+                    value={session.characterId}
+                    onChange={(e) =>
+                      void play(() =>
+                        post<Session>({
+                          type: "start",
+                          id: rev.id,
+                          fresh,
+                          characterId: e.target.value,
+                        }),
+                      )
+                    }
+                  >
+                    {work.characters.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chevron" />
+                </span>
               )}
               <button
                 className="link"

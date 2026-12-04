@@ -95,6 +95,12 @@ export async function converse(
   const start = performance.now();
   let reply = await model(context.messages);
   let modelMs = performance.now() - start;
+  const modelParts: Record<string, number> = {};
+  const addParts = (parts?: Record<string, number>) => {
+    for (const [k, v] of Object.entries(parts ?? {}))
+      modelParts[k] = (modelParts[k] ?? 0) + v;
+  };
+  addParts(reply.timings);
   let recall: Session["turns"][number]["recall"];
   const query = enabled && recallQuery(reply.content);
   if (query) {
@@ -132,13 +138,16 @@ export async function converse(
       const second = performance.now();
       reply = await model(context.messages);
       modelMs += performance.now() - second;
+      addParts(reply.timings);
       if (recallQuery(reply.content))
         throw new Error("角色重复请求回忆，请重新发送");
     } finally {
       recalling.delete(s.id);
     }
   }
-  context.ledger.timings["模型"] = Math.round(modelMs);
+  if (Object.keys(modelParts).length > 0)
+    Object.assign(context.ledger.timings, modelParts);
+  else context.ledger.timings["模型"] = Math.round(modelMs);
   const next: Session = {
     ...s,
     messages: [

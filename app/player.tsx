@@ -34,8 +34,12 @@ export default function Player({
   const [chosen, setChosen] = useState<number>();
   const [pinStatus, setPinStatus] = useState("");
   const [recalling, setRecalling] = useState(false);
+  const [pending, setPending] = useState<{ text: string; sequence: number }>();
+  const optimistic =
+    pending && pending.sequence === session.sequence ? pending.text : undefined;
+  const replying = busy && Boolean(optimistic);
   useEffect(() => {
-    if (!busy) {
+    if (!replying) {
       setRecalling(false);
       return;
     }
@@ -55,7 +59,7 @@ export default function Player({
       active = false;
       clearInterval(timer);
     };
-  }, [busy, session.id, session.sequence]);
+  }, [replying, session.id, session.sequence]);
   const [input, setInput] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const { work } = rev;
@@ -66,7 +70,7 @@ export default function Player({
   const last = session.messages.at(-1);
   useEffect(() => {
     if (end.current) end.current.scrollTop = end.current.scrollHeight;
-  }, [session.sequence, page.id, busy]);
+  }, [session.sequence, page.id, busy, optimistic, recalling]);
   const room =
     page.layout === "chat" ? linkTo(work, page.elements, "scene") : undefined;
   const roomLink = room?.element;
@@ -135,7 +139,12 @@ export default function Player({
                 </div>
               ),
             )}
-            {busy && (
+            {optimistic && (
+              <div className="msg user">
+                <span className="message-text">{optimistic}</span>
+              </div>
+            )}
+            {replying && (
               <p className="msg assistant typing" aria-label="对方正在输入">
                 {recalling ? (
                   role.name + "正在回想…"
@@ -175,7 +184,16 @@ export default function Player({
             className="compose"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (input.trim() && (await chat(input))) setInput("");
+              const text = input.trim();
+              if (!text || busy) return;
+              const sentSequence = session.sequence;
+              setPending({ text, sequence: sentSequence });
+              setInput("");
+              const ok = await chat(text);
+              setPending((cur) =>
+                cur?.sequence === sentSequence ? undefined : cur,
+              );
+              if (!ok) setInput((cur) => cur || text);
             }}
           >
             <input
@@ -321,6 +339,9 @@ function Scene({
   );
 }
 
+const formatMs = (ms: number) =>
+  ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms + " ms";
+
 export function Trace({ rev, session }: { rev: Revision; session: Session }) {
   const { work } = rev;
   const role =
@@ -348,10 +369,13 @@ export function Trace({ rev, session }: { rev: Revision; session: Session }) {
           .map(([key]) => flagAction(work, key) ?? key);
         const history = turn.context.messages.length - 2;
         const omitted = turn.context.omitted ?? 0;
+        const timings = Object.entries(turn.context.ledger?.timings ?? {});
+        const totalMs = timings.reduce((sum, [, ms]) => sum + ms, 0);
         return (
           <details key={i} open={n === 0}>
             <summary>
               <span>第 {i + 1} 轮</span>「{turn.input}」
+              {timings.length > 0 && <span> · {formatMs(totalMs)}</span>}
             </summary>
             {turn.redacted ? (
               <p>已因用户删除而清除</p>
@@ -393,6 +417,18 @@ export function Trace({ rev, session }: { rev: Revision; session: Session }) {
                 </dd>
                 <dt>模型</dt>
                 <dd>{turn.model}</dd>
+                {timings.length > 0 && (
+                  <>
+                    <dt>耗时</dt>
+                    <dd>
+                      共 {formatMs(totalMs)}（
+                      {timings
+                        .map(([k, v]) => k + " " + formatMs(v))
+                        .join(" · ")}
+                      ）
+                    </dd>
+                  </>
+                )}
               </dl>
             )}
             {turn.context.ledger && (
